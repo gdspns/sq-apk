@@ -87,4 +87,25 @@ object NotificationAmountParser {
         }
         return null
     }
+
+    // The one sentence that actually carries the money. Everything else Alipay/WeChat
+    // append (promo lines, "老顾客到店[朋友]", credit-limit tips) is noise on a phone screen.
+    private val alipayHeadline = Regex(
+        "(?:你已|已)?\\s*(?:成功收款|收款到账|支付宝到账|已收款|到账|收到一笔)" +
+            "[^0-9]{0,10}(?:人民币|RMB|￥|¥)?\\s*[0-9]{1,9}(?:\\.[0-9]{1,2})?\\s*元?"
+    )
+    private val wechatHeadline = Regex(
+        "微信(?:支付)?收款(?!助手)[^0-9]{0,6}[0-9]{1,9}(?:\\.[0-9]{1,2})?\\s*元"
+    )
+
+    /**
+     * Panel preview: the receipt sentence only, e.g. "你已成功收款0.23元".
+     * Falls back to the first part of the raw text so a promo push is still readable.
+     */
+    fun headline(text: String, platform: String = "alipay"): String {
+        val t = normalizeText(text)
+        if (t.isBlank()) return ""
+        val match = (if (platform == "wechat") wechatHeadline else alipayHeadline).find(t)?.value
+        return (match ?: t.take(60)).replace(" ", "").trim()
+    }
 }

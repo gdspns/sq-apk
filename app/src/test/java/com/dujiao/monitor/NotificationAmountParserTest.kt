@@ -68,4 +68,14 @@ class NotificationAmountParserTest {
         assertEquals("12.50", NotificationAmountParser.parse("支付宝到账12.5元", platform = "alipay"))
         assertEquals("0.30", NotificationAmountParser.parse("成功收款 0.3 元", platform = "alipay"))
     }
+
+    @Test fun headlineKeepsOnlyTheReceiptSentence() {
+        assertEquals("你已成功收款0.18元", NotificationAmountParser.headline(
+            "你已成功收款0.18元（老顾客消费）已转入余额 查看今天有多少新老顾客>>", "alipay"))
+        assertEquals("支付宝到账0.23元", NotificationAmountParser.headline("支付宝到账 0.23 元 本笔收款已入账", "alipay"))
+        assertEquals("微信支付收款0.19元", NotificationAmountParser.headline(
+            "[21条]微信收款助手: 微信支付收款0.19元(老顾客到店[朋友])", "wechat"))
+        // A promo push has no receipt sentence, so a short prefix is shown instead.
+        assertEquals("已转入余额查看今天有多少新老顾客>>", NotificationAmountParser.headline("已转入余额 查看今天有多少新老顾客>>", "alipay"))
+    }
 }

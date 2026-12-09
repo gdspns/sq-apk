@@ -40,7 +40,10 @@ object NotificationDispatcher {
 
     fun dispatch(context: Context, platform: String, text: String, occurredAt: Long, eventKey: String, source: String) {
         val prefs = context.getSharedPreferences("monitor", Context.MODE_PRIVATE)
-        val preview = text.replace(Regex("\\s+"), " ").trim().take(200)
+        // Full text is kept for the "最近通知" list (copied on long-press); the panel
+        // itself only shows the one sentence that carries the money.
+        val raw = text.replace(Regex("\\s+"), " ").trim()
+        val preview = NotificationAmountParser.headline(raw, platform)
         val count = prefs.getInt("${platform}_notification_count", 0) + 1
         prefs.edit()
             .putLong("${platform}_last_notification_at", System.currentTimeMillis())
@@ -50,7 +53,7 @@ object NotificationDispatcher {
             .remove("${platform}_last_error")
             .apply()
         // Keeps the last few notices so a promo push swallowing the real receipt is visible.
-        rememberRecent(prefs, platform, preview, source)
+        rememberRecent(prefs, platform, raw.ifBlank { "（无文本）" }, source)
 
         val bindings = BindingStore.load(context, platform)
         val unsafeWechatKeywords = setOf("微信收款助手", "微信收款", "微信支付", "微信")
