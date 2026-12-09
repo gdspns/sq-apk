@@ -34,7 +34,9 @@ class MainActivity : AppCompatActivity() {
                     val responseCode = connection.responseCode
                     val responseText = (if (responseCode in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
                     connection.disconnect(); if (responseCode !in 200..299) error("绑定失败（HTTP $responseCode），请重新生成注册码。")
-                    val channelId = JSONObject(responseText).optJSONObject("data")?.optLong("channel_id") ?: 0L
+                    val response = JSONObject(responseText)
+                    val payload = response.optJSONObject("data") ?: response
+                    val channelId = payload.optLong("channel_id")
                     if (channelId <= 0) error("服务器未返回支付渠道编号。")
                     prefs.edit().putString("url", base).putString("device", identity.deviceId()).putLong("channel_id", channelId).apply()
                     runOnUiThread { code.text.clear(); status.text = "绑定成功。请开启通知使用权，并关闭本应用的电池优化。" }
