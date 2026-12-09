@@ -220,6 +220,13 @@ class MainActivity : AppCompatActivity() {
             appendLine("通知内容：${prefs.getString("${platform}_last_notification_preview", "暂无")}")
             appendLine("${platformName()}解析结果：${prefs.getString("${platform}_last_parse_result", "暂无金额解析记录")}")
             appendLine("${platformName()}最近回调：${prefs.getString("${platform}_last_callback_result", "暂无")}")
+            val shippedAt = prefs.getLong("${platform}_last_shipped_at", 0L)
+            if (shippedAt > 0) appendLine("${platformName()}最近发货：¥${prefs.getString("${platform}_last_shipped_amount", "?")} ${formatTime(shippedAt)}（${prefs.getString("${platform}_last_shipped_site", "")}）")
+            val recentTexts = prefs.getString("${platform}_recent_texts", "").orEmpty()
+            if (recentTexts.isNotBlank()) {
+                appendLine("最近${platformName()}通知（新→旧）：")
+                recentTexts.split('\n').filter { it.isNotBlank() }.reversed().forEach { appendLine("  $it") }
+            }
             if (platformError.isNotBlank()) appendLine("最近错误：$platformError")
             if (otherPackage.isNotBlank()) appendLine("最近其他应用通知来源：$otherPackage")
             if (extrasDump.isNotBlank()) {

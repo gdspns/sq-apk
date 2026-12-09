@@ -56,8 +56,10 @@ class ReceiptWorker(context: Context, params: WorkerParameters) : Worker(context
             }
         }
         if (matched.size == 1) return deliver(matched.first(), platform, eventId, amount, occurredAt, prefs)
+        val now = System.currentTimeMillis()
         prefs.edit().putString("${platform}_last_callback_result",
-            if (matched.isEmpty()) "没有网站匹配该金额：${notes.joinToString("；")}"
+            if (matched.isEmpty()) recentShipped(prefs, platform, amount, now)
+                ?: "没有网站匹配该金额：${notes.joinToString("；")}"
             else "多个网站同时匹配该金额，已停止自动发货")
             // A miss tells the duplicate guard to allow a fast retry: WeChat rewrites
             // its grouped notification a second later and that notice often matches.
@@ -65,14 +67,35 @@ class ReceiptWorker(context: Context, params: WorkerParameters) : Worker(context
         return if (matched.isEmpty() && retryable) Result.retry() else Result.success()
     }
 
+    /**
+     * A grouped WeChat notice is re-posted after the receipt was already shipped, so the
+     * later delivery legitimately finds no pending order left. Reporting that as a plain
+     * "no match" is what made a successful shipment look like a failure on the panel.
+     */
+    private fun recentShipped(prefs: android.content.SharedPreferences, platform: String, amount: String, now: Long): String? {
+        val shippedAmount = prefs.getString("${platform}_last_shipped_amount", "").orEmpty()
+        val shippedAt = prefs.getLong("${platform}_last_shipped_at", 0L)
+        val ago = now - shippedAt
+        if (shippedAmount != amount || shippedAt <= 0 || ago !in 0..180_000) return null
+        val site = prefs.getString("${platform}_last_shipped_site", "").orEmpty()
+        return "该笔 ¥$amount 已在 ${ago / 1000} 秒前由更早的通知完成发货${if (site.isBlank()) "" else "（$site）"}，本次重复通知不再处理"
+    }
+
     private fun deliver(binding: SiteBinding, platform: String, eventId: String, amount: String,
                         occurredAt: Long, prefs: android.content.SharedPreferences): Result {
         return try {
             val response = post(binding, platform, eventId, amount, occurredAt, "receipts")
             val matched = response.code in 200..299 && response.matched
+            val now = System.currentTimeMillis()
             val note = when {
-                matched -> "${binding.url} 已匹配订单并进入发货流程"
-                response.code in 200..299 -> "${binding.url} 已收到通知，但未找到唯一匹配订单，未自动发货"
+                matched -> {
+                    prefs.edit().putString("${platform}_last_shipped_amount", amount)
+                        .putLong("${platform}_last_shipped_at", now)
+                        .putString("${platform}_last_shipped_site", binding.url).apply()
+                    "${binding.url} 已匹配订单并进入发货流程"
+                }
+                response.code in 200..299 -> recentShipped(prefs, platform, amount, now)
+                    ?: "${binding.url} 已收到通知，但未找到唯一匹配订单，未自动发货"
                 response.code == 401 || response.code == 403 -> "${binding.url} 设备/签名校验失败（HTTP ${response.code}），请在该网站重新生成绑定码并重新绑定"
                 else -> "${binding.url} 回调失败（HTTP ${response.code}）"
             }

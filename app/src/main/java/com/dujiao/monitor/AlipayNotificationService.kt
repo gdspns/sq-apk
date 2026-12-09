@@ -45,7 +45,20 @@ class AlipayNotificationService : NotificationListenerService() {
             val notification = sbn.notification
             // Alipay ships a custom RemoteViews layout, so the text may exist only in
             // the layout actions; NotificationText reads those as well.
-            val text = NotificationText.extract(notification)
+            var text = NotificationText.extract(notification)
+            // Alipay frequently posts a promo push ("已转入余额 查看…") while the real
+            // receipt is a *separate* live notification of the same package. When this
+            // one carries no amount, borrow the text of its siblings in the shade.
+            if (platform == "alipay" && NotificationAmountParser.parse(text, "", platform) == null) {
+                val siblings = runCatching {
+                    activeNotifications.orEmpty()
+                        .filter { it.packageName == sbn.packageName && it.key != sbn.key }
+                        .map { NotificationText.extract(it.notification) }
+                        .filter { it.isNotBlank() }
+                        .joinToString(" ")
+                }.getOrDefault("")
+                if (siblings.isNotBlank()) text = (text + " " + siblings).trim()
+            }
             prefs.edit().putString("${platform}_last_extras_dump", NotificationText.dump(notification)).apply()
             NotificationDispatcher.dispatch(applicationContext, platform, text, sbn.postTime, sbn.key, "通知监听")
         } catch (t: Throwable) {

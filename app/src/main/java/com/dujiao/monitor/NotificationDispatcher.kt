@@ -30,6 +30,14 @@ object NotificationDispatcher {
         .replace(Regex("\\s+"), "")
         .lowercase()
 
+    private fun rememberRecent(prefs: android.content.SharedPreferences, platform: String, preview: String, source: String) {
+        if (preview.isBlank()) return
+        val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+        val kept = (prefs.getString("${platform}_recent_texts", "").orEmpty().split('\n')
+            .filter { it.isNotBlank() } + "[$stamp $source] " + preview.take(90)).takeLast(6)
+        prefs.edit().putString("${platform}_recent_texts", kept.joinToString("\n")).apply()
+    }
+
     fun dispatch(context: Context, platform: String, text: String, occurredAt: Long, eventKey: String, source: String) {
         val prefs = context.getSharedPreferences("monitor", Context.MODE_PRIVATE)
         val preview = text.replace(Regex("\\s+"), " ").trim().take(200)
@@ -41,6 +49,8 @@ object NotificationDispatcher {
             .putString("${platform}_last_source", source)
             .remove("${platform}_last_error")
             .apply()
+        // Keeps the last few notices so a promo push swallowing the real receipt is visible.
+        rememberRecent(prefs, platform, preview, source)
 
         val bindings = BindingStore.load(context, platform)
         val unsafeWechatKeywords = setOf("微信收款助手", "微信收款", "微信支付", "微信")
