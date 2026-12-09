@@ -2,37 +2,50 @@ package com.dujiao.monitor
 
 import android.app.Notification
 import android.os.Bundle
+import android.widget.RemoteViews
 
 /**
  * Collects every readable text field a notification may carry.
  *
- * The amount is not always in EXTRA_TEXT: Alipay switches between plain text,
- * BigText and InboxStyle (EXTRA_TEXT_LINES) depending on version and ROM, and
- * WeChat folded receipts are often MessagingStyle. Reading only title/text/bigText
- * makes a perfectly normal receipt look like an empty notification.
+ * Alipay no longer puts the amount in EXTRA_TEXT: current builds render the
+ * receipt with a custom RemoteViews layout, so extras may contain nothing but
+ * android.appInfo. The text then only exists inside the layout's actions, which
+ * this object reads reflectively. WeChat keeps using standard text fields.
  */
 object NotificationText {
     private const val EXTRA_TICKER = "android.tickerText"
 
     fun extract(extras: Bundle): String {
         val parts = LinkedHashSet<String>()
-        fun add(value: CharSequence?) {
-            val text = value?.toString()?.replace('\u00a0', ' ')?.trim().orEmpty()
-            if (text.isNotEmpty()) parts += text
-        }
-
-        add(extras.getCharSequence(Notification.EXTRA_TITLE))
-        add(extras.getCharSequence(Notification.EXTRA_TITLE_BIG))
-        add(extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
-        add(extras.getCharSequence(Notification.EXTRA_TEXT))
-        add(extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
-        runCatching { extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.forEach { add(it) } }
-        messagingTexts(extras).forEach { add(it) }
-        add(extras.getCharSequence(Notification.EXTRA_INFO_TEXT))
-        add(extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT))
-        add(extras.getCharSequence(EXTRA_TICKER))
-
+        collectFromExtras(extras, parts)
         return parts.joinToString(" ")
+    }
+
+    /** Full extraction from a live notification: extras + ticker + custom layout. */
+    fun extract(notification: Notification): String {
+        val parts = LinkedHashSet<String>()
+        runCatching { notification.extras?.let { collectFromExtras(it, parts) } }
+        add(parts, notification.tickerText)
+        remoteViewTexts(notification).forEach { add(parts, it) }
+        return parts.joinToString(" ")
+    }
+
+    private fun add(parts: MutableSet<String>, value: CharSequence?) {
+        val text = value?.toString()?.replace('\u00a0', ' ')?.trim().orEmpty()
+        if (text.isNotEmpty()) parts += text
+    }
+
+    private fun collectFromExtras(extras: Bundle, parts: MutableSet<String>) {
+        add(parts, extras.getCharSequence(Notification.EXTRA_TITLE))
+        add(parts, extras.getCharSequence(Notification.EXTRA_TITLE_BIG))
+        add(parts, extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
+        add(parts, extras.getCharSequence(Notification.EXTRA_TEXT))
+        add(parts, extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
+        runCatching { extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.forEach { add(parts, it) } }
+        messagingTexts(extras).forEach { add(parts, it) }
+        add(parts, extras.getCharSequence(Notification.EXTRA_INFO_TEXT))
+        add(parts, extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT))
+        add(parts, extras.getCharSequence(EXTRA_TICKER))
     }
 
     /** MessagingStyle notifications (folded chats, some receipts) keep text per message. */
@@ -52,10 +65,53 @@ object NotificationText {
     }
 
     /**
-     * Raw key/value dump of a notification's extras. When Alipay uses a custom
-     * RemoteViews layout the text is not in any standard field, and this dump is
-     * the only way to see what the device actually delivered.
+     * Reads text out of the notification's custom layout. RemoteViews stores every
+     * setText(...) call as a ReflectionAction holding the literal value, so the
+     * layout can be read without inflating it (which would need Alipay's context).
      */
+    @Suppress("UNCHECKED_CAST")
+    fun remoteViewTexts(notification: Notification): List<CharSequence> {
+        val out = mutableListOf<CharSequence>()
+        val layouts = mutableListOf<RemoteViews>()
+        runCatching { notification.contentView?.let { layouts += it } }
+        runCatching { notification.bigContentView?.let { layouts += it } }
+        for (layout in layouts) {
+            runCatching {
+                val actionsField = RemoteViews::class.java.getDeclaredField("mActions")
+                actionsField.isAccessible = true
+                val actions = actionsField.get(layout) as? List<Any?> ?: return@runCatching
+                for (action in actions) {
+                    if (action == null) continue
+                    runCatching {
+                        if (!action.javaClass.name.contains("ReflectionAction")) return@runCatching
+                        val methodField = action.javaClass.getDeclaredField("mMethodName").apply { isAccessible = true }
+                        val valueField = action.javaClass.getDeclaredField("mValue").apply { isAccessible = true }
+                        val method = methodField.get(action) as? String
+                        val value = valueField.get(action)
+                        if (method != null && method.contains("setText") && value is CharSequence) {
+                            val text = value.toString().trim()
+                            if (text.isNotEmpty()) out += text
+                        }
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    /** Raw dump of everything a notification carries, for on-device diagnosis. */
+    fun dump(notification: Notification): String {
+        val extras = notification.extras ?: Bundle()
+        val builder = StringBuilder(dump(extras))
+        val ticker = notification.tickerText?.toString().orEmpty().trim()
+        if (ticker.isNotEmpty()) builder.append("\ntickerText = ${ticker.take(160)}")
+        val layoutTexts = remoteViewTexts(notification)
+        builder.append("\nremoteViews = ").append(
+            if (layoutTexts.isEmpty()) "（未取到文本）" else layoutTexts.joinToString(" | ").take(800)
+        )
+        return builder.toString().take(2400)
+    }
+
     fun dump(extras: Bundle): String {
         if (extras.isEmpty) return "（extras 为空）"
         return extras.keySet().sorted().joinToString("\n") { key ->

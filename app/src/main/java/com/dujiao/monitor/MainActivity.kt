@@ -1,5 +1,6 @@
 package com.dujiao.monitor
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -15,6 +16,7 @@ import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.util.Base64
 import android.view.View
+import android.view.accessibility.AccessibilityManager
 import android.widget.*
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -74,6 +76,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.rebind).apply { text = "取消"; setOnClickListener { bindingForm.visibility = View.GONE; editingIndex = -1 } }
         bind.setOnClickListener { bindCurrentSite() }
         findViewById<Button>(R.id.permission).setOnClickListener { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        findViewById<Button>(R.id.accessibility).setOnClickListener {
+            try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            catch (_: Exception) { Toast.makeText(this, "请到系统设置里手动开启无障碍服务", Toast.LENGTH_LONG).show() }
+        }
         findViewById<Button>(R.id.battery).setOnClickListener {
             try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
             catch (_: Exception) { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
@@ -199,7 +205,7 @@ class MainActivity : AppCompatActivity() {
             !listener -> "系统通知权限未开启"
             else -> "正在监听 ${bindings.size} 个网站"
         }
-        monitorHealth.text = "系统通知监听服务（支付宝/微信共用）：$serviceState\n${platformName()}监控状态：$platformState\n最近连接：${formatTime(connectedAt)}\n最近自检：${formatTime(checkedAt)}"
+        monitorHealth.text = "系统通知监听服务（支付宝/微信共用）：$serviceState\n无障碍兜底（支付宝自定义通知需要）：${if (isAccessibilityEnabled()) "已开启" else "未开启"}\n${platformName()}监控状态：$platformState\n最近连接：${formatTime(connectedAt)}\n最近自检：${formatTime(checkedAt)}"
         val anyCount = prefs.getInt("all_notification_count", 0)
         val anyAt = prefs.getLong("all_last_notification_at", 0)
         val platformCount = prefs.getInt("${platform}_notification_count", 0)
@@ -210,7 +216,7 @@ class MainActivity : AppCompatActivity() {
         diagnostics.text = buildString {
             if (!listener) appendLine("⚠ 通知使用权未开启：请点上方“通知使用权”，勾选“发卡监听”后再试")
             appendLine("系统收到的通知：累计 $anyCount 条，最近 ${formatTime(anyAt)}")
-            appendLine("${platformName()}通知：累计 $platformCount 条，最近 ${formatTime(platformAt)}")
+            appendLine("${platformName()}通知：累计 $platformCount 条，最近 ${formatTime(platformAt)}（来源：${prefs.getString("${platform}_last_source", "无")}）")
             appendLine("通知内容：${prefs.getString("${platform}_last_notification_preview", "暂无")}")
             appendLine("${platformName()}解析结果：${prefs.getString("${platform}_last_parse_result", "暂无金额解析记录")}")
             appendLine("${platformName()}最近回调：${prefs.getString("${platform}_last_callback_result", "暂无")}")
@@ -237,6 +243,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun platformName() = if (platform == "wechat") "微信" else "支付宝"
     private fun isNotificationListenerEnabled() = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
+
+    private fun isAccessibilityEnabled(): Boolean {
+        val manager = getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+        return manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            .any { it.resolveInfo?.serviceInfo?.packageName == packageName }
+    }
     private fun scheduleMonitorSelfCheck() = WorkManager.getInstance(this).enqueueUniquePeriodicWork(
         "monitor-self-check", ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<MonitorSelfCheckWorker>(15, TimeUnit.MINUTES).build())
     private fun formatTime(value: Long) = if (value <= 0) "暂无" else SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(value))

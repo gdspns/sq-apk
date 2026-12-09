@@ -1,10 +1,8 @@
 package com.dujiao.monitor
 
 import android.content.ComponentName
-import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import java.security.MessageDigest
 
 class AlipayNotificationService : NotificationListenerService() {
     override fun onListenerConnected() {
@@ -44,37 +42,15 @@ class AlipayNotificationService : NotificationListenerService() {
             if (prefs.getLong("listener_connected_at", 0L) == 0L) {
                 prefs.edit().putLong("listener_connected_at", System.currentTimeMillis()).apply()
             }
-
-            val extras: Bundle = sbn.notification.extras ?: Bundle()
-            val text = NotificationText.extract(extras)
-            val preview = text.replace(Regex("\\s+"), " ").trim().take(200)
-            val count = prefs.getInt("${platform}_notification_count", 0) + 1
-            prefs.edit().putLong("${platform}_last_notification_at", System.currentTimeMillis())
-                .putInt("${platform}_notification_count", count)
-                .putString("${platform}_last_notification_preview", preview.ifBlank { "（系统未提供可读文本，仅收到通知）" })
-                .putString("${platform}_last_extras_dump", NotificationText.dump(extras))
-                .remove("${platform}_last_error")
-                .apply()
-
-            val bindings = BindingStore.load(applicationContext, platform)
-            val unsafeWechatKeywords = setOf("微信收款助手", "微信收款", "微信支付", "微信")
-            val keywords = (bindings.flatMap { it.keywords.split(',', '，', '\n') } + BindingStore.defaultKeywords(platform).split(','))
-                .map { it.trim() }.filter { it.isNotBlank() && (platform != "wechat" || it !in unsafeWechatKeywords) }.distinct().joinToString(",")
-
-            val amount = NotificationAmountParser.parse(text, keywords)
-            if (amount == null) {
-                prefs.edit().putString("${platform}_last_parse_result",
-                    "已收到${if (platform == "wechat") "微信" else "支付宝"}通知，但未识别到金额（原文见通知内容）").apply()
-                return
-            }
-            prefs.edit().putString("${platform}_last_parse_result", "已识别金额 ¥$amount，正在查找匹配网站").apply()
-            val eventId = MessageDigest.getInstance("SHA-256").digest("${sbn.key}|${sbn.postTime}|$amount".toByteArray())
-                .joinToString("") { "%02x".format(it) }
-            ReceiptUploader(applicationContext).enqueue(platform, eventId, amount, sbn.postTime)
+            val notification = sbn.notification
+            // Alipay ships a custom RemoteViews layout, so the text may exist only in
+            // the layout actions; NotificationText reads those as well.
+            val text = NotificationText.extract(notification)
+            prefs.edit().putString("${platform}_last_extras_dump", NotificationText.dump(notification)).apply()
+            NotificationDispatcher.dispatch(applicationContext, platform, text, sbn.postTime, sbn.key, "通知监听")
         } catch (t: Throwable) {
             // A single bad notification must never take the listener down.
-            prefs.edit().putString("${platform}_last_error",
-                "处理通知异常：${t.javaClass.simpleName} ${t.message.orEmpty()}".trim()).apply()
+            NotificationDispatcher.recordError(applicationContext, platform, t)
         }
     }
 }

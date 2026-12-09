@@ -3,74 +3,88 @@ package com.dujiao.monitor
 import java.math.BigDecimal
 import java.math.RoundingMode
 
+/**
+ * Amount parser built from the two rule sets that are known to work on real devices:
+ *
+ *  - Alipay: the v1.2.2 patterns, kept verbatim (whole yuan allowed, 元 optional).
+ *    v1.2.2 additionally required a configured keyword to be present ("hard gate");
+ *    that gate is what broke once a site used custom prompt words, so here the
+ *    keyword match is promoted to "try first" and the v1.2.2 patterns run
+ *    regardless. That keeps the working behaviour without the blocking condition.
+ *
+ *  - WeChat: the v1.2.4 rule ("微信收款" but not "微信收款助手", decimal + 元), which
+ *    is what keeps unread counters such as "9条消息" from becoming an amount.
+ *
+ * The two sets are isolated by platform, so an Alipay-style loose match can never
+ * turn a WeChat chat notification into money.
+ */
 object NotificationAmountParser {
-    // Amounts with a decimal part; the loose stage requires it so unread counters
-    // ("9条消息") can never be mistaken for money.
     private val decimalAmount = "([0-9]{1,9}\\.[0-9]{1,2})"
-    // Strong phrasing may accept a whole number, but only when it is followed by
-    // 元 — otherwise "微信收款助手 9条消息" becomes 9.00.
-    private val strongAmount = "([0-9]{1,9}\\.[0-9]{1,2}|[0-9]{1,9}(?=\\s*元))"
+    // v1.2.2 accepted whole amounts and did not require 元.
+    private val looseAmount = "([0-9]{1,9}(?:\\.[0-9]{1,2})?)"
 
     private val outgoingWords = listOf("付款", "转出", "支出", "已支付", "付款成功")
     private val notReceiptWords = listOf("收款码", "收款二维码", "二维码收款")
-
-    private val strongVerbs = listOf(
-        "成功收款", "收款成功", "支付宝到账", "收款到账", "已收款", "微信收款", "到账", "收款",
-    )
     private val looseWords = listOf("收款", "到账", "已收", "收到")
+
+    // v1.2.2 — Alipay, verbatim.
+    private val alipayLegacyPatterns = listOf(
+        Regex("(?:到账|收款到账|成功收款)[^0-9]{0,16}(?:人民币|RMB|￥|¥)?\\s*$looseAmount"),
+        Regex("(?:人民币|RMB|￥|¥)\\s*$looseAmount[^。；;]{0,16}(?:到账|收款成功)"),
+        Regex("(?:一笔|收到)[^0-9]{0,8}(?:人民币|RMB|￥|¥)?\\s*$looseAmount\\s*元?[^。；;]{0,12}(?:收款|到账)"),
+    )
+
+    // v1.2.4 — WeChat, verbatim: decimal amount followed by 元, title excluded.
+    private val wechatRule = Regex("微信收款(?!助手)[^0-9]{0,6}$decimalAmount\\s*元")
+    private val wechatVerbs = listOf("微信支付收款", "收款到账", "成功收款", "已收款", "到账")
 
     private fun normalize(value: String?): String? {
         if (value.isNullOrBlank()) return null
-        // setScale(2) without a rounding mode throws on one-decimal amounts such as
-        // "12.5", which silently turned valid receipts into "未识别".
+        // setScale(2) without a rounding mode throws on one-decimal amounts ("12.5").
         return runCatching { BigDecimal(value).setScale(2, RoundingMode.HALF_UP).toPlainString() }.getOrNull()
     }
 
-    fun parse(text: String, keywords: String = ""): String? {
+    private fun normalizeText(text: String) = text.replace('\u00a0', ' ').replace(Regex("\\s+"), " ").trim()
+
+    fun parse(text: String, keywords: String = "", platform: String = "alipay"): String? {
         if (text.isBlank()) return null
-        val t = text.replace('\u00a0', ' ').replace(Regex("\\s+"), " ").trim()
+        val t = normalizeText(text)
 
         // Money leaving the account, or a payment QR request, is never a receipt.
         if (notReceiptWords.any { t.contains(it) }) return null
         if (outgoingWords.any { t.contains(it) }) return null
 
-        // Stage 1 — explicit receipt phrasing. Runs before any keyword gate so a
-        // customized prompt word or title/body spacing cannot block a clear receipt.
-        for (verb in strongVerbs) {
-            val found = Regex(Regex.escape(verb) + "[^0-9]{0,16}(?:人民币|RMB|￥|¥)?\\s*" + strongAmount)
-                .find(t)?.groupValues?.getOrNull(1)
-            val amount = normalize(found)
-            if (amount != null) return amount
-        }
+        if (platform == "wechat") return parseWechat(t)
 
-        // Stage 2 — loose fallback: looks like a receipt, take the first decimal amount.
-        if (looseWords.any { t.contains(it) }) {
-            val found = Regex(decimalAmount).find(t)?.groupValues?.getOrNull(1)
-            val amount = normalize(found)
-            if (amount != null) return amount
-        }
-
-        // Stage 3 — configured keywords from the site backend (v1.2.2 behaviour).
+        // ---------- Alipay ----------
+        // v1.2.2 keyword pattern, tried first but never used as a hard gate.
         val configured = keywords.split(',', '，', '\n').map { it.trim() }.filter { it.isNotEmpty() }
-        if (configured.isNotEmpty() && configured.none { t.contains(it, ignoreCase = true) }) return null
-        if (configured.isEmpty() && !t.contains("到账") && !t.contains("收款")) return null
         if (configured.isNotEmpty()) {
             val group = configured.joinToString("|") { Regex.escape(it) }
-            val found = Regex("(?:$group)[^0-9]{0,20}(?:人民币|RMB|￥|¥)?\\s*" + strongAmount, RegexOption.IGNORE_CASE)
+            val found = Regex("(?:$group)[^0-9]{0,20}(?:人民币|RMB|￥|¥)?\\s*$looseAmount\\s*元?", RegexOption.IGNORE_CASE)
                 .find(t)?.groupValues?.getOrNull(1)
-            val amount = normalize(found)
-            if (amount != null) return amount
+            normalize(found)?.let { return it }
         }
-        for (pattern in legacyPatterns) {
-            val amount = normalize(pattern.find(t)?.groupValues?.getOrNull(1))
-            if (amount != null) return amount
+        for (pattern in alipayLegacyPatterns) {
+            normalize(pattern.find(t)?.groupValues?.getOrNull(1))?.let { return it }
+        }
+        // Last resort: receipt wording present, take the first decimal amount.
+        if (looseWords.any { t.contains(it) }) {
+            normalize(Regex(decimalAmount).find(t)?.groupValues?.getOrNull(1))?.let { return it }
         }
         return null
     }
 
-    private val legacyPatterns = listOf(
-        Regex("(?:到账|收款到账|成功收款)[^0-9]{0,16}(?:人民币|RMB|￥|¥)?\\s*$strongAmount"),
-        Regex("(?:人民币|RMB|￥|¥)\\s*$strongAmount[^。；;]{0,16}(?:到账|收款成功)"),
-        Regex("(?:一笔|收到)[^0-9]{0,8}(?:人民币|RMB|￥|¥)?\\s*$strongAmount\\s*元?[^。；;]{0,12}(?:收款|到账)"),
-    )
+    private fun parseWechat(t: String): String? {
+        normalize(wechatRule.find(t)?.groupValues?.getOrNull(1))?.let { return it }
+        for (verb in wechatVerbs) {
+            val found = Regex(Regex.escape(verb) + "[^0-9]{0,16}(?:人民币|RMB|￥|¥)?\\s*$decimalAmount")
+                .find(t)?.groupValues?.getOrNull(1)
+            normalize(found)?.let { return it }
+        }
+        if (looseWords.any { t.contains(it) }) {
+            normalize(Regex(decimalAmount).find(t)?.groupValues?.getOrNull(1))?.let { return it }
+        }
+        return null
+    }
 }

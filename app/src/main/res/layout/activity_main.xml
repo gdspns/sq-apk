@@ -13,6 +13,7 @@
     <Button android:id="@+id/rebind" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="重新绑定" android:visibility="gone"/>
     </LinearLayout>
     <Button android:id="@+id/permission" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="打开通知使用权"/>
+    <Button android:id="@+id/accessibility" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="开启无障碍兜底（支付宝需要）"/>
     <Button android:id="@+id/battery" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="关闭电池优化"/>
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:background="#FFF3CD" android:padding="12dp" android:textColor="#7A4D00" android:textSize="15sp" android:text="重要：国产安卓手机请在手机管家中允许本应用自启动、后台运行，并关闭省电限制，否则待机后可能停止监听。"/>
     <TextView android:id="@+id/monitorHealth" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:background="#E8F3FF" android:padding="12dp" android:textColor="#174A7E" android:textSize="15sp" android:text="监听状态：正在检查"/>
