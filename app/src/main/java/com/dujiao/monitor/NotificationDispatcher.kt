@@ -12,17 +12,23 @@ import java.security.MessageDigest
  * Whichever path sees it first wins; the duplicate guard stops a double delivery.
  */
 object NotificationDispatcher {
-    // A receipt must be delivered once, but the guard has to stay narrow:
-    //  - the listener and the accessibility service both see the same notification,
-    //    so a short cross-source window merges them into one delivery;
-    //  - WeChat keeps rewriting its grouped notification ("[23条]" -> "[24条]"), and
-    //    that rewrite is frequently the *first* notice that can match an order placed
-    //    a moment ago. A 60s window on amount alone silently swallowed those, which
-    //    looked exactly like "WeChat stopped working".
-    private const val SAME_SOURCE_WINDOW_MS = 1_500L
-    private const val CROSS_SOURCE_WINDOW_MS = 8_000L
-    // After a miss the order may simply not exist yet, so allow a quick re-delivery.
-    private const val RETRY_AFTER_MISS_WINDOW_MS = 3_000L
+    /**
+     * Merge window for the *same* notice only.
+     *
+     * Amounts are not compared at all: every order carries a random fen tail, so two
+     * receipts with the same value are still two different payments and both must go
+     * out. What does need merging is one physical notification seen twice — the
+     * listener and the accessibility service both observe it, and WeChat re-posts its
+     * grouped notice with an updated unread counter. Those are identified by the text
+     * itself (counter prefix stripped), and only while the previous delivery is still
+     * pending or has already matched an order.
+     */
+    private const val MERGE_WINDOW_MS = 3_000L
+
+    private fun fingerprint(text: String): String = text
+        .replace(Regex("\\[\\s*\\d+\\s*条\\s*]"), "")
+        .replace(Regex("\\s+"), "")
+        .lowercase()
 
     fun dispatch(context: Context, platform: String, text: String, occurredAt: Long, eventKey: String, source: String) {
         val prefs = context.getSharedPreferences("monitor", Context.MODE_PRIVATE)
@@ -50,24 +56,22 @@ object NotificationDispatcher {
         }
 
         val now = System.currentTimeMillis()
-        val lastAmount = prefs.getString("${platform}_last_dispatch_amount", "").orEmpty()
+        val current = fingerprint(text)
+        val lastFingerprint = prefs.getString("${platform}_last_dispatch_fingerprint", "").orEmpty()
         val lastAt = prefs.getLong("${platform}_last_dispatch_at", 0L)
-        val lastSource = prefs.getString("${platform}_last_dispatch_source", "").orEmpty()
-        // Unknown means "assume it matched", which keeps the stricter guard.
+        // "true" also covers "still in flight", which keeps a double delivery off the wire.
         val lastMatched = prefs.getBoolean("${platform}_last_dispatch_matched", true)
         val gap = now - lastAt
-        val sameAmount = lastAt > 0 && lastAmount == amount
-        val duplicate = sameAmount && when {
-            !lastMatched -> gap < RETRY_AFTER_MISS_WINDOW_MS
-            source == lastSource -> gap < SAME_SOURCE_WINDOW_MS
-            else -> gap < CROSS_SOURCE_WINDOW_MS
-        }
-        if (duplicate) {
+
+        val sameNotice = lastAt > 0 && current == lastFingerprint
+        // A previous miss may simply mean the order did not exist yet: let the re-post
+        // through immediately instead of swallowing the retry.
+        if (sameNotice && lastMatched && gap < MERGE_WINDOW_MS) {
             prefs.edit().putString("${platform}_last_parse_result",
-                "已识别金额 ¥$amount（上一条同金额：${if (lastMatched) "已发货" else "未匹配到订单"}，${gap / 1000} 秒前，本次合并未重复发货）").apply()
+                "已识别金额 ¥$amount（同一条通知重复推送，已合并）").apply()
             return
         }
-        prefs.edit().putString("${platform}_last_dispatch_amount", amount)
+        prefs.edit().putString("${platform}_last_dispatch_fingerprint", current)
             .putLong("${platform}_last_dispatch_at", now)
             .putString("${platform}_last_dispatch_source", source)
             .putBoolean("${platform}_last_dispatch_matched", true)
