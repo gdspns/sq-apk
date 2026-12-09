@@ -23,20 +23,57 @@ class ReceiptWorker(context: Context, params: WorkerParameters) : Worker(context
         val eventId = inputData.getString("event_id") ?: return Result.failure(); val amount = inputData.getString("amount") ?: return Result.failure()
         val platform = inputData.getString("platform") ?: "alipay"
         val occurredAt = inputData.getLong("occurred_at", 0L); val prefs = applicationContext.getSharedPreferences("monitor", Context.MODE_PRIVATE)
-        val base = prefs.getString("${platform}_url", if (platform == "alipay") prefs.getString("url", "") else "") ?: return Result.failure()
-        val device = prefs.getString("${platform}_device", if (platform == "alipay") prefs.getString("device", "") else "") ?: return Result.failure()
-        val channelId = prefs.getLong("${platform}_channel_id", if (platform == "alipay") prefs.getLong("channel_id", 0) else 0)
-        if (!base.startsWith("https://") || device.isBlank() || channelId <= 0 || occurredAt <= 0) return Result.failure()
-        val body = JSONObject().put("platform", platform).put("event_id", eventId).put("channel_id", channelId).put("amount", amount).put("occurred_at", Instant.ofEpochMilli(occurredAt).toString()).toString().toByteArray()
-        val timestamp = Instant.now().epochSecond.toString(); val digest = MessageDigest.getInstance("SHA-256").digest(body).joinToString("") { "%02x".format(it) }
-        val signer = Signature.getInstance("SHA256withECDSA"); signer.initSign(DeviceIdentity(applicationContext).privateKey()); signer.update("$timestamp\n$eventId\n$channelId\n$digest".toByteArray())
-        val signature = Base64.encodeToString(signer.sign(), Base64.NO_WRAP)
+        val bindings = BindingStore.load(applicationContext, platform)
+        if (bindings.isEmpty() || occurredAt <= 0) return Result.failure()
         return try {
-            val connection = URL("$base/api/v1/payment-monitor/receipts").openConnection() as HttpURLConnection
-            connection.requestMethod = "POST"; connection.doOutput = true; connection.connectTimeout = 10_000; connection.readTimeout = 10_000
-            connection.setRequestProperty("Content-Type", "application/json"); connection.setRequestProperty("X-Monitor-Device", device); connection.setRequestProperty("X-Monitor-Timestamp", timestamp); connection.setRequestProperty("X-Monitor-Signature", signature)
-            connection.outputStream.use { it.write(body) }; val responseCode = connection.responseCode; connection.disconnect()
-            when { responseCode in 200..299 -> Result.success(); responseCode >= 500 -> Result.retry(); else -> Result.failure() }
+            val target = if (bindings.size == 1) bindings.first() else {
+                val matched = mutableListOf<SiteBinding>()
+                for (binding in bindings) {
+                    val response = post(binding, platform, eventId, amount, occurredAt, "probe")
+                    if (response.code !in 200..299) {
+                        prefs.edit().putString("last_callback_result", "${binding.url} 不支持多网站安全查询或暂时无法访问").apply()
+                        return if (response.code >= 500) Result.retry() else Result.failure()
+                    }
+                    if (response.matched) matched += binding
+                }
+                if (matched.size != 1) {
+                    prefs.edit().putString("last_callback_result", if (matched.isEmpty()) "所有网站均未找到匹配订单，请人工核对" else "多个网站同时匹配该金额，已停止自动发货").apply()
+                    return Result.success()
+                }
+                matched.first()
+            }
+            val response = post(target, platform, eventId, amount, occurredAt, "receipts")
+            when {
+                response.code in 200..299 -> {
+                    prefs.edit().putString("last_callback_result", "${target.url} 已接收到账回调").apply(); Result.success()
+                }
+                response.code >= 500 -> Result.retry()
+                else -> {
+                    prefs.edit().putString("last_callback_result", "${target.url} 回调失败（HTTP ${response.code}）").apply(); Result.failure()
+                }
+            }
         } catch (_: Exception) { Result.retry() }
+    }
+
+    private data class SiteResponse(val code: Int, val matched: Boolean)
+
+    private fun post(binding: SiteBinding, platform: String, eventId: String, amount: String, occurredAt: Long, action: String): SiteResponse {
+        val body = JSONObject().put("platform", platform).put("event_id", eventId).put("channel_id", binding.channelId)
+            .put("amount", amount).put("occurred_at", Instant.ofEpochMilli(occurredAt).toString()).toString().toByteArray()
+        val timestamp = Instant.now().epochSecond.toString()
+        val digest = MessageDigest.getInstance("SHA-256").digest(body).joinToString("") { "%02x".format(it) }
+        val signer = Signature.getInstance("SHA256withECDSA"); signer.initSign(DeviceIdentity(applicationContext).privateKey())
+        signer.update("$timestamp\n$eventId\n${binding.channelId}\n$digest".toByteArray())
+        val signature = Base64.encodeToString(signer.sign(), Base64.NO_WRAP)
+        val connection = URL("${binding.url}/api/v1/payment-monitor/$action").openConnection() as HttpURLConnection
+        connection.requestMethod = "POST"; connection.doOutput = true; connection.connectTimeout = 10_000; connection.readTimeout = 10_000
+        connection.setRequestProperty("Content-Type", "application/json"); connection.setRequestProperty("X-Monitor-Device", binding.device)
+        connection.setRequestProperty("X-Monitor-Timestamp", timestamp); connection.setRequestProperty("X-Monitor-Signature", signature)
+        connection.outputStream.use { it.write(body) }
+        val code = connection.responseCode
+        val text = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+        connection.disconnect()
+        val matched = runCatching { JSONObject(text).let { root -> (root.optJSONObject("data") ?: root).optBoolean("matched", code == 200) } }.getOrDefault(code == 200)
+        return SiteResponse(code, matched)
     }
 }

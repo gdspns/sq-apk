@@ -6,12 +6,15 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.util.Base64
 import android.view.View
 import android.widget.*
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -31,37 +34,44 @@ class MainActivity : AppCompatActivity() {
     private lateinit var code: EditText
     private lateinit var status: TextView
     private lateinit var monitorHealth: TextView
+    private lateinit var diagnostics: TextView
     private lateinit var bind: Button
-    private lateinit var rebind: Button
+    private lateinit var bindingList: LinearLayout
+    private lateinit var bindingForm: View
     private var platform = "alipay"
+    private var editingIndex = -1
+    private val refreshHandler = Handler(Looper.getMainLooper())
+    private val refreshStatus = object : Runnable {
+        override fun run() {
+            if (::status.isInitialized) renderStatus(BindingStore.load(this@MainActivity, platform))
+            refreshHandler.postDelayed(this, 2_000)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState); setContentView(R.layout.activity_main)
-        prefs = getSharedPreferences("monitor", MODE_PRIVATE); migrateLegacyAlipayBinding()
+        prefs = getSharedPreferences("monitor", MODE_PRIVATE)
         url = findViewById(R.id.serverUrl); code = findViewById(R.id.registrationCode)
-        status = findViewById(R.id.status); monitorHealth = findViewById(R.id.monitorHealth)
-        bind = findViewById(R.id.bind); rebind = findViewById(R.id.rebind)
+        status = findViewById(R.id.status); monitorHealth = findViewById(R.id.monitorHealth); diagnostics = findViewById(R.id.diagnostics)
+        bind = findViewById(R.id.bind); bindingList = findViewById(R.id.bindingList); bindingForm = findViewById(R.id.bindingForm)
         findViewById<RadioGroup>(R.id.platformTabs).setOnCheckedChangeListener { _, id ->
-            platform = if (id == R.id.tabWechat) "wechat" else "alipay"; loadPlatform()
+            platform = if (id == R.id.tabWechat) "wechat" else "alipay"; editingIndex = -1; loadPlatform()
         }
-        scheduleMonitorSelfCheck(); loadPlatform()
-        bind.setOnClickListener { bindCurrentPlatform() }
-        rebind.setOnClickListener {
-            prefs.edit().remove(key("channel_id")).remove(key("device")).apply()
-            renderBindingState(); code.requestFocus()
-            status.text = "请填写新的域名和${platformName()}注册码，然后点击绑定网站。"
-        }
+        findViewById<Button>(R.id.addSite).setOnClickListener { showBindingForm(null, -1) }
+        findViewById<Button>(R.id.rebind).apply { text = "取消"; setOnClickListener { bindingForm.visibility = View.GONE; editingIndex = -1 } }
+        bind.setOnClickListener { bindCurrentSite() }
         findViewById<Button>(R.id.permission).setOnClickListener { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         findViewById<Button>(R.id.battery).setOnClickListener {
             try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
             catch (_: Exception) { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
         }
+        scheduleMonitorSelfCheck(); loadPlatform()
     }
 
-    private fun bindCurrentPlatform() {
+    private fun bindCurrentSite() {
         val base = url.text.toString().trim().trimEnd('/'); val registrationCode = code.text.toString().trim()
-        if (!base.startsWith("https://") || registrationCode.isBlank()) { status.text = "网站必须使用 HTTPS，注册码不能为空。"; return }
-        bind.isEnabled = false; status.text = "正在绑定${platformName()}渠道……"
+        if (!base.startsWith("https://") || registrationCode.isBlank()) { status.text = "网站必须使用 HTTPS，设备绑定码不能为空。"; return }
+        bind.isEnabled = false; status.text = "正在绑定${platformName()}网站……"
         thread {
             try {
                 val identity = DeviceIdentity(this)
@@ -72,54 +82,90 @@ class MainActivity : AppCompatActivity() {
                 connection.setRequestProperty("Content-Type", "application/json"); connection.outputStream.use { it.write(body) }
                 val responseCode = connection.responseCode
                 val responseText = (if (responseCode in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-                connection.disconnect(); if (responseCode !in 200..299) error("绑定失败（HTTP $responseCode），请重新生成注册码。")
+                connection.disconnect(); if (responseCode !in 200..299) error("绑定失败（HTTP $responseCode），请重新生成设备绑定码。")
                 val payload = JSONObject(responseText).let { it.optJSONObject("data") ?: it }
                 val channelId = payload.optLong("channel_id"); if (channelId <= 0) error("服务器未返回支付渠道编号。")
-                prefs.edit().putString(key("url"), base).putString(key("registration_code"), registrationCode)
-                    .putString(key("device"), identity.deviceId()).putLong(key("channel_id"), channelId).apply()
-                runOnUiThread { renderBindingState() }
-            } catch (e: Exception) { runOnUiThread { status.text = e.message ?: "绑定失败，请检查网络和注册码。" } }
-            finally { runOnUiThread { bind.isEnabled = prefs.getLong(key("channel_id"), 0) <= 0 } }
+                val keywords = payload.optString("notification_keywords").ifBlank {
+                    payload.optString(if (platform == "wechat") "notification_keywords_wechat" else "notification_keywords_alipay")
+                }.ifBlank { BindingStore.defaultKeywords(platform) }
+                val bindings = BindingStore.load(this, platform)
+                val item = SiteBinding(base, registrationCode, identity.deviceId(), channelId, keywords)
+                val existing = bindings.indexOfFirst { it.url.equals(base, true) && it.channelId == channelId }
+                when {
+                    editingIndex in bindings.indices -> bindings[editingIndex] = item
+                    existing >= 0 -> bindings[existing] = item
+                    else -> bindings += item
+                }
+                BindingStore.save(this, platform, bindings)
+                runOnUiThread { bindingForm.visibility = View.GONE; editingIndex = -1; loadPlatform(); status.text = "$base ${platformName()}绑定成功。" }
+            } catch (e: Exception) { runOnUiThread { status.text = e.message ?: "绑定失败，请检查网络和设备绑定码。" } }
+            finally { runOnUiThread { bind.isEnabled = true } }
         }
+    }
+
+    private fun loadPlatform() {
+        val bindings = BindingStore.load(this, platform)
+        bindingList.removeAllViews()
+        bindings.forEachIndexed { index, item -> bindingList.addView(bindingCard(item, index)) }
+        if (bindings.isEmpty()) showBindingForm(null, -1) else if (editingIndex < 0) bindingForm.visibility = View.GONE
+        renderStatus(bindings)
+    }
+
+    private fun bindingCard(item: SiteBinding, index: Int): View {
+        val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(10)); setBackgroundColor(0xffeef6ff.toInt()) }
+        card.addView(TextView(this).apply { text = "${item.url}\n渠道编号：${item.channelId}\n设备绑定码：${item.registrationCode}\n状态：绑定成功"; textSize = 15f })
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(Button(this).apply { text = "重新绑定"; setOnClickListener { showBindingForm(item, index) } }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        actions.addView(Button(this).apply { text = "删除"; setOnClickListener { confirmDelete(index) } }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        card.addView(actions); card.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
+        return card
+    }
+
+    private fun showBindingForm(item: SiteBinding?, index: Int) {
+        editingIndex = index; bindingForm.visibility = View.VISIBLE
+        url.setText(item?.url.orEmpty()); code.setText(item?.registrationCode.orEmpty())
+        url.isEnabled = true; code.isEnabled = true; bind.isEnabled = true
+        bind.text = if (item == null) "绑定${platformName()}网站" else "使用新绑定码重新绑定"
+        status.text = if (item == null) "请填写网站地址和${platformName()}渠道的设备绑定码。" else "更换手机或重新绑定时，请在网站后台生成新绑定码并替换下方旧码。"
+    }
+
+    private fun confirmDelete(index: Int) {
+        AlertDialog.Builder(this).setTitle("删除网站绑定").setMessage("删除后该网站将不再收到到账回调。")
+            .setNegativeButton("取消", null).setPositiveButton("删除") { _, _ ->
+                val bindings = BindingStore.load(this, platform); if (index in bindings.indices) bindings.removeAt(index)
+                BindingStore.save(this, platform, bindings); editingIndex = -1; loadPlatform()
+            }.show()
     }
 
     override fun onResume() {
         super.onResume()
         if (isNotificationListenerEnabled()) NotificationListenerService.requestRebind(ComponentName(this, AlipayNotificationService::class.java))
-        if (::status.isInitialized) renderBindingState()
+        if (::status.isInitialized) loadPlatform()
+        refreshHandler.removeCallbacks(refreshStatus); refreshHandler.post(refreshStatus)
     }
 
-    private fun loadPlatform() {
-        url.setText(prefs.getString(key("url"), "")); code.setText(prefs.getString(key("registration_code"), "")); renderBindingState()
+    override fun onPause() {
+        refreshHandler.removeCallbacks(refreshStatus)
+        super.onPause()
     }
 
-    private fun renderBindingState() {
-        val bound = prefs.getLong(key("channel_id"), 0) > 0
-        url.isEnabled = !bound; code.isEnabled = !bound; bind.isEnabled = !bound
-        bind.text = if (bound) "${platformName()}绑定成功" else "绑定${platformName()}"
-        rebind.visibility = if (bound) View.VISIBLE else View.GONE
+    private fun renderStatus(bindings: List<SiteBinding>) {
         val listener = isNotificationListenerEnabled(); val power = getSystemService(Context.POWER_SERVICE) as PowerManager
-        status.text = when {
-            !bound -> "请填写网站地址和${platformName()}支付渠道显示的注册码。"
-            !listener -> "${platformName()}渠道已绑定，但尚未开启通知使用权。"
-            !power.isIgnoringBatteryOptimizations(packageName) -> "${platformName()}渠道已绑定。请关闭电池优化并允许后台运行。"
-            else -> "${platformName()}绑定成功，正在监听到账通知。"
+        if (bindingForm.visibility != View.VISIBLE) status.text = when {
+            bindings.isEmpty() -> "${platformName()}尚未添加网站。"
+            !listener -> "已绑定 ${bindings.size} 个网站，但尚未开启通知使用权。"
+            !power.isIgnoringBatteryOptimizations(packageName) -> "已绑定 ${bindings.size} 个网站。请关闭电池优化并允许后台运行。"
+            else -> "${platformName()}正在监听，已绑定 ${bindings.size} 个网站。"
         }
         val connectedAt = prefs.getLong("listener_connected_at", 0); val checkedAt = prefs.getLong("last_self_check", 0)
-        monitorHealth.text = if (!bound) "监听状态：${platformName()}尚未绑定" else
-            "监听状态：${if (listener && connectedAt > 0) "已连接" else if (listener) "正在连接" else "未连接"}\n最近连接：${formatTime(connectedAt)}\n最近自检：${formatTime(checkedAt)}\n系统每 15 分钟自动检查并尝试恢复监听。"
+        monitorHealth.text = "监听状态：${if (listener && connectedAt > 0) "已连接" else if (listener) "正在连接" else "未连接"}\n最近连接：${formatTime(connectedAt)}\n最近自检：${formatTime(checkedAt)}\n系统每 15 分钟自动检查并尝试恢复监听。"
+        diagnostics.text = "最近通知：${formatTime(prefs.getLong("last_notification_at", 0))}\n${prefs.getString("last_parse_result", "暂无金额解析记录")}\n最近回调：${prefs.getString("last_callback_result", "暂无")}"
     }
 
-    private fun key(name: String) = "${platform}_$name"
     private fun platformName() = if (platform == "wechat") "微信" else "支付宝"
     private fun isNotificationListenerEnabled() = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
     private fun scheduleMonitorSelfCheck() = WorkManager.getInstance(this).enqueueUniquePeriodicWork(
         "monitor-self-check", ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<MonitorSelfCheckWorker>(15, TimeUnit.MINUTES).build())
     private fun formatTime(value: Long) = if (value <= 0) "暂无" else SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(value))
-    private fun migrateLegacyAlipayBinding() {
-        if (!prefs.contains("alipay_channel_id") && prefs.getLong("channel_id", 0) > 0) {
-            prefs.edit().putString("alipay_url", prefs.getString("url", "")).putString("alipay_registration_code", prefs.getString("registration_code", ""))
-                .putString("alipay_device", prefs.getString("device", "")).putLong("alipay_channel_id", prefs.getLong("channel_id", 0)).apply()
-        }
-    }
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 }
