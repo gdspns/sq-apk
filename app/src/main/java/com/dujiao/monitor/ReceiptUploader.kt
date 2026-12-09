@@ -8,7 +8,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.security.Signature
+import java.text.SimpleDateFormat
 import java.time.Instant
+import java.util.Date
+import java.util.Locale
 
 class ReceiptUploader(private val context: Context) {
     fun enqueue(platform: String, eventId: String, amount: String, occurredAtMillis: Long) {
@@ -24,12 +27,12 @@ class ReceiptWorker(context: Context, params: WorkerParameters) : Worker(context
         val platform = inputData.getString("platform") ?: "alipay"
         val occurredAt = inputData.getLong("occurred_at", 0L); val prefs = applicationContext.getSharedPreferences("monitor", Context.MODE_PRIVATE)
         if (occurredAt <= 0) {
-            prefs.edit().putString("${platform}_last_callback_result", "通知时间无效，已跳过回调").apply()
+            setCallback(prefs, platform, "通知时间无效，已跳过回调")
             return Result.failure()
         }
         val bindings = BindingStore.load(applicationContext, platform)
         if (bindings.isEmpty()) {
-            prefs.edit().putString("${platform}_last_callback_result", "未绑定可用监控网站（地址须为 https、渠道编号有效），已跳过回调").apply()
+            setCallback(prefs, platform, "未绑定可用监控网站（地址须为 https、渠道编号有效），已跳过回调")
             return Result.failure()
         }
         // One site: straight to the receipt endpoint.
@@ -57,14 +60,30 @@ class ReceiptWorker(context: Context, params: WorkerParameters) : Worker(context
         }
         if (matched.size == 1) return deliver(matched.first(), platform, eventId, amount, occurredAt, prefs)
         val now = System.currentTimeMillis()
-        prefs.edit().putString("${platform}_last_callback_result",
-            if (matched.isEmpty()) recentShipped(prefs, platform, amount, now)
-                ?: "没有网站匹配该金额：${notes.joinToString("；")}"
-            else "多个网站同时匹配该金额，已停止自动发货")
-            // A miss tells the duplicate guard to allow a fast retry: WeChat rewrites
-            // its grouped notification a second later and that notice often matches.
-            .putBoolean("${platform}_last_dispatch_matched", matched.isNotEmpty()).apply()
+        val note = if (matched.isEmpty()) recentShipped(prefs, platform, amount, now)
+            ?: "没有网站匹配该金额：${notes.joinToString("；")}"
+        else "多个网站同时匹配该金额，已停止自动发货"
+        // A miss tells the duplicate guard to allow a fast retry: WeChat rewrites
+        // its grouped notification a second later and that notice often matches.
+        prefs.edit().putBoolean("${platform}_last_dispatch_matched", matched.isNotEmpty()).apply()
+        setCallback(prefs, platform, note)
         return if (matched.isEmpty() && retryable) Result.retry() else Result.success()
+    }
+
+    /**
+     * The panel used to keep only the newest callback text, so the re-post of a grouped
+     * WeChat notice (which always finds no pending order because the receipt was already
+     * shipped) erased the successful delivery above it. Keeping a short history makes the
+     * real outcome readable, and a per-site line tells which site answered what.
+     */
+    private fun setCallback(prefs: android.content.SharedPreferences, platform: String, note: String) {
+        val stamp = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        val old = prefs.getString("${platform}_recent_callbacks", "").orEmpty()
+        val lines = (old.split('\n').filter { it.isNotBlank() } + "$stamp $note").takeLast(5)
+        prefs.edit()
+            .putString("${platform}_last_callback_result", note)
+            .putString("${platform}_recent_callbacks", lines.joinToString("\n"))
+            .apply()
     }
 
     /**
@@ -99,8 +118,8 @@ class ReceiptWorker(context: Context, params: WorkerParameters) : Worker(context
                 response.code == 401 || response.code == 403 -> "${binding.url} 设备/签名校验失败（HTTP ${response.code}），请在该网站重新生成绑定码并重新绑定"
                 else -> "${binding.url} 回调失败（HTTP ${response.code}）"
             }
-            prefs.edit().putString("${platform}_last_callback_result", note)
-                .putBoolean("${platform}_last_dispatch_matched", matched).apply()
+            prefs.edit().putBoolean("${platform}_last_dispatch_matched", matched).apply()
+            setCallback(prefs, platform, note)
             when {
                 response.code >= 500 -> Result.retry()
                 response.code == 401 || response.code == 403 -> Result.failure()

@@ -219,7 +219,13 @@ class MainActivity : AppCompatActivity() {
             appendLine("${platformName()}通知：累计 $platformCount 条，最近 ${formatTime(platformAt)}（来源：${prefs.getString("${platform}_last_source", "无")}）")
             appendLine("通知内容：${prefs.getString("${platform}_last_notification_preview", "暂无")}")
             appendLine("${platformName()}解析结果：${prefs.getString("${platform}_last_parse_result", "暂无金额解析记录")}")
-            appendLine("${platformName()}最近回调：${prefs.getString("${platform}_last_callback_result", "暂无")}")
+            val callbacks = prefs.getString("${platform}_recent_callbacks", "").orEmpty()
+            if (callbacks.isNotBlank()) {
+                appendLine("${platformName()}最近回调（新→旧）：")
+                callbacks.split('\n').filter { it.isNotBlank() }.reversed().forEach { appendLine("  ${it.take(120)}") }
+            } else {
+                appendLine("${platformName()}最近回调：${prefs.getString("${platform}_last_callback_result", "暂无")}")
+            }
             val shippedAt = prefs.getLong("${platform}_last_shipped_at", 0L)
             if (shippedAt > 0) appendLine("${platformName()}最近发货：¥${prefs.getString("${platform}_last_shipped_amount", "?")} ${formatTime(shippedAt)}（${prefs.getString("${platform}_last_shipped_site", "")}）")
             val recentTexts = prefs.getString("${platform}_recent_texts", "").orEmpty()
