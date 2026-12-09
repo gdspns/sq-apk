@@ -16,4 +16,9 @@ class NotificationAmountParserTest {
         assertNull(NotificationAmountParser.parse("付款成功 10.00 元"))
         assertNull(NotificationAmountParser.parse("账户余额 888.00 元"))
     }
+
+    @Test fun parsesCommonWechatReceiptFormats() {
+        assertEquals("8.88", NotificationAmountParser.parse("微信支付 收款到账 8.88 元"))
+        assertEquals("20.00", NotificationAmountParser.parse("微信收款助手 成功收款¥20.00"))
+    }
 }

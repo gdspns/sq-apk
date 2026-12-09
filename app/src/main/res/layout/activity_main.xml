@@ -1,7 +1,15 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="20dp">
+    <RadioGroup android:id="@+id/platformTabs" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <RadioButton android:id="@+id/tabAlipay" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:button="@null" android:checked="true" android:gravity="center" android:text="支付宝" android:textSize="17sp"/>
+        <RadioButton android:id="@+id/tabWechat" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:button="@null" android:gravity="center" android:text="微信" android:textSize="17sp"/>
+    </RadioGroup>
     <EditText android:id="@+id/serverUrl" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="商城地址，例如 https://shop.example.com" android:inputType="textUri"/>
     <EditText android:id="@+id/registrationCode" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="支付渠道显示的注册码" android:inputType="textCapCharacters"/>
     <Button android:id="@+id/bind" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="绑定网站"/>
+    <Button android:id="@+id/rebind" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="重新绑定" android:visibility="gone"/>
     <Button android:id="@+id/permission" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="打开通知使用权"/>
+    <Button android:id="@+id/battery" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="关闭电池优化"/>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:background="#FFF3CD" android:padding="12dp" android:textColor="#7A4D00" android:textSize="15sp" android:text="重要：国产安卓手机请在手机管家中允许本应用自启动、后台运行，并关闭省电限制，否则待机后可能停止监听。"/>
+    <TextView android:id="@+id/monitorHealth" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:background="#E8F3FF" android:padding="12dp" android:textColor="#174A7E" android:textSize="15sp" android:text="监听状态：正在检查"/>
     <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="16dp" android:text="只处理支付宝包名的到账通知，不上传通知原文。"/>
 </LinearLayout>
