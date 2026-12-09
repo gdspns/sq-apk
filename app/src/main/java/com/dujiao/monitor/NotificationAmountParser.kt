@@ -9,23 +9,35 @@ object NotificationAmountParser {
         Regex("(?:一笔|收到)[^0-9]{0,8}(?:人民币|RMB|￥|¥)?\\s*([0-9]+(?:\\.[0-9]{1,2})?)\\s*元?[^。；;]{0,12}(?:收款|到账)"),
     )
 
+    private fun normalize(value: String): String? =
+        runCatching { BigDecimal(value).setScale(2).toPlainString() }.getOrNull()
+
     fun parse(text: String, keywords: String = ""): String? {
-        // WeChat commonly uses "微信收款 18.88元" while the notification title is
-        // "微信收款助手". Exclude the title and require a decimal amount so unread
+        // WeChat: require a decimal and exclude the "微信收款助手" title so unread
         // counts such as "9条消息" can never become a receipt amount.
-        val safeWechatAmount = Regex("微信收款(?!助手)[^0-9]{0,6}([0-9]+\\.[0-9]{1,2})\\s*元").find(text)?.groupValues?.getOrNull(1)
-        if (safeWechatAmount != null) {
-            return runCatching { BigDecimal(safeWechatAmount).setScale(2).toPlainString() }.getOrNull()
+        val safeWechat = Regex("微信收款(?!助手)[^0-9]{0,6}([0-9]+\\.[0-9]{1,2})\\s*元").find(text)?.groupValues?.getOrNull(1)
+        if (safeWechat != null) return normalize(safeWechat)
+
+        // Strong receipt phrasing: match the amount right after an explicit receipt
+        // verb, before any keyword gate, so custom prompt words and title/body
+        // spacing cannot block it.
+        val strongReceipt = Regex("(?:成功收款|支付宝到账|收款到账|已收款)[^0-9]{0,20}(?:人民币|RMB|￥|¥)?\\s*([0-9]+\\.[0-9]{1,2})\\s*元?")
+            .find(text)?.groupValues?.getOrNull(1)
+        if (strongReceipt != null) return normalize(strongReceipt)
+
+        // Outgoing payments must never be treated as a receipt (check before the
+        // loose fallback below).
+        if (text.contains("付款") || text.contains("转出") || text.contains("支出")) return null
+
+        // Loose fallback: if the notification looks like a receipt, take the first
+        // decimal amount regardless of exact wording / configured keywords.
+        val looksLikeReceipt = text.contains("收款") || text.contains("到账") || text.contains("已收") || text.contains("收到")
+        if (looksLikeReceipt) {
+            val first = Regex("([0-9]+\\.[0-9]{1,2})\\s*元?").find(text)?.groupValues?.getOrNull(1)
+            if (first != null) return normalize(first)
         }
-        // Alipay real notifications: "支付宝到账0.18元" or
-        // "你已成功收款0.18元（老顾客消费）已转入余额...".
-        // Match the verb-adjacent amount before the keyword gate so custom prompt
-        // words and title/body spacing cannot block a clearly-phrased receipt.
-        // Require "元" and a decimal to avoid matching "已转入余额" or unread counts.
-        val safeAlipayAmount = Regex("(?:成功收款|支付宝到账|收款到账)[^0-9]{0,8}([0-9]+\\.[0-9]{1,2})\\s*元").find(text)?.groupValues?.getOrNull(1)
-        if (safeAlipayAmount != null) {
-            return runCatching { BigDecimal(safeAlipayAmount).setScale(2).toPlainString() }.getOrNull()
-        }
+
+        // Original keyword-based logic from v1.2.2 (kept as a last resort).
         val configured = keywords.split(',', '，', '\n').map { it.trim() }.filter { it.isNotEmpty() }
         if (configured.isNotEmpty() && configured.none { text.contains(it, ignoreCase = true) }) return null
         if (configured.isEmpty() && !text.contains("到账") && !text.contains("收款")) return null
@@ -35,6 +47,6 @@ object NotificationAmountParser {
         }
         val value = configuredPattern?.find(text)?.groupValues?.getOrNull(1)
             ?: patterns.firstNotNullOfOrNull { it.find(text)?.groupValues?.getOrNull(1) } ?: return null
-        return runCatching { BigDecimal(value).setScale(2).toPlainString() }.getOrNull()
+        return normalize(value)
     }
 }

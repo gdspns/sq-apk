@@ -32,12 +32,13 @@ class AlipayNotificationService : NotificationListenerService() {
             .map { it.trim() }.filter { it.isNotBlank() && (platform != "wechat" || it !in unsafeWechatKeywords) }.distinct().joinToString(",")
         val prefs = getSharedPreferences("monitor", MODE_PRIVATE)
         prefs.edit().putLong("${platform}_last_notification_at", System.currentTimeMillis()).apply()
+        val preview = text.replace(Regex("\\s+"), " ").take(160)
         val amount = NotificationAmountParser.parse(text, keywords)
         if (amount == null) {
-            prefs.edit().putString("${platform}_last_parse_result", "已收到${if (platform == "wechat") "微信" else "支付宝"}通知，但未识别到金额").apply()
+            prefs.edit().putString("${platform}_last_notification_preview", preview)
+                .putString("${platform}_last_parse_result", "已收到${if (platform == "wechat") "微信" else "支付宝"}通知，但未识别到金额（原文见通知内容）").apply()
             return
         }
-        val preview = text.replace(Regex("\\s+"), " ").take(160)
         prefs.edit().putString("${platform}_last_notification_preview", preview)
             .putString("${platform}_last_parse_result", "已识别金额 ¥$amount，正在查找匹配网站").apply()
         val eventId = MessageDigest.getInstance("SHA-256").digest("${sbn.key}|${sbn.postTime}|$amount".toByteArray()).joinToString("") { "%02x".format(it) }
