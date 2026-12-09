@@ -59,11 +59,11 @@ class MainActivity : AppCompatActivity() {
         prefs = getSharedPreferences("monitor", MODE_PRIVATE)
         url = findViewById(R.id.serverUrl); code = findViewById(R.id.registrationCode)
         status = findViewById(R.id.status); monitorHealth = findViewById(R.id.monitorHealth); diagnostics = findViewById(R.id.diagnostics)
-        // Long-press copies the whole diagnostic block, so the notification dump can
-        // be pasted back without retyping.
+        // Long-press copies the full diagnostic block (including the raw notification
+        // fields and the recent notice list that the panel no longer displays).
         diagnostics.setOnLongClickListener {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("发卡监听诊断", diagnostics.text))
+            clipboard.setPrimaryClip(ClipData.newPlainText("发卡监听诊断", "${diagnostics.text}\n\n${diagnosticsDetail()}"))
             Toast.makeText(this, "诊断信息已复制", Toast.LENGTH_SHORT).show()
             true
         }
@@ -211,8 +211,6 @@ class MainActivity : AppCompatActivity() {
         val platformCount = prefs.getInt("${platform}_notification_count", 0)
         val platformAt = prefs.getLong("${platform}_last_notification_at", 0)
         val platformError = prefs.getString("${platform}_last_error", "").orEmpty()
-        val otherPackage = prefs.getString("other_last_package", "").orEmpty()
-        val extrasDump = prefs.getString("${platform}_last_extras_dump", "").orEmpty()
         diagnostics.text = buildString {
             if (!listener) appendLine("⚠ 通知使用权未开启：请点上方“通知使用权”，勾选“发卡监听”后再试")
             appendLine("系统收到的通知：累计 $anyCount 条，最近 ${formatTime(anyAt)}")
@@ -222,24 +220,37 @@ class MainActivity : AppCompatActivity() {
             val callbacks = prefs.getString("${platform}_recent_callbacks", "").orEmpty()
             if (callbacks.isNotBlank()) {
                 appendLine("${platformName()}最近回调（新→旧）：")
-                callbacks.split('\n').filter { it.isNotBlank() }.reversed().forEach { appendLine("  ${it.take(120)}") }
+                callbacks.split('\n').filter { it.isNotBlank() }.takeLast(3).reversed().forEach { appendLine("  ${it.take(120)}") }
             } else {
                 appendLine("${platformName()}最近回调：${prefs.getString("${platform}_last_callback_result", "暂无")}")
             }
             val shippedAt = prefs.getLong("${platform}_last_shipped_at", 0L)
             if (shippedAt > 0) appendLine("${platformName()}最近发货：¥${prefs.getString("${platform}_last_shipped_amount", "?")} ${formatTime(shippedAt)}（${prefs.getString("${platform}_last_shipped_site", "")}）")
-            val recentTexts = prefs.getString("${platform}_recent_texts", "").orEmpty()
-            if (recentTexts.isNotBlank()) {
-                appendLine("最近${platformName()}通知（新→旧）：")
-                recentTexts.split('\n').filter { it.isNotBlank() }.reversed().forEach { appendLine("  $it") }
-            }
             if (platformError.isNotBlank()) appendLine("最近错误：$platformError")
-            if (otherPackage.isNotBlank()) appendLine("最近其他应用通知来源：$otherPackage")
-            if (extrasDump.isNotBlank()) {
-                appendLine("──────────")
-                appendLine("${platformName()}通知原始字段（长按本区域可复制）：")
-                append(extrasDump)
+            if (platformCount > 0 && prefs.getString("${platform}_last_notification_preview", "").orEmpty().startsWith("（系统未提供")) {
+                appendLine("⚠ 通知里没有文字：多为语音助手代播顶掉了原始通知，见上方黄色提示")
             }
+        }
+    }
+
+    /**
+     * The raw extras dump and the notice list are only useful while diagnosing, so they
+     * stay out of the panel and ride along in the long-press copy instead.
+     */
+    private fun diagnosticsDetail(): String = buildString {
+        val otherPackage = prefs.getString("other_last_package", "").orEmpty()
+        val recentTexts = prefs.getString("${platform}_recent_texts", "").orEmpty()
+        val extrasDump = prefs.getString("${platform}_last_extras_dump", "").orEmpty()
+        appendLine("──────────")
+        appendLine("诊断详情（仅长按复制时提供）")
+        if (otherPackage.isNotBlank()) appendLine("最近其他应用通知来源：$otherPackage")
+        if (recentTexts.isNotBlank()) {
+            appendLine("最近${platformName()}通知（新→旧）：")
+            recentTexts.split('\n').filter { it.isNotBlank() }.reversed().forEach { appendLine("  $it") }
+        }
+        if (extrasDump.isNotBlank()) {
+            appendLine("${platformName()}通知原始字段：")
+            append(extrasDump)
         }
     }
 
