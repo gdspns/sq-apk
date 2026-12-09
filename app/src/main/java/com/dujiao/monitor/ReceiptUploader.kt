@@ -62,7 +62,7 @@ class ReceiptWorker(context: Context, params: WorkerParameters) : Worker(context
         val now = System.currentTimeMillis()
         val note = if (matched.isEmpty()) recentShipped(prefs, platform, amount, now)
             ?: "没有网站匹配该金额：${notes.joinToString("；")}"
-        else "多个网站同时匹配该金额，已停止自动发货"
+        else "¥$amount 同时命中多个网站（${matched.joinToString("、") { it.url }}），为避免重复发货已停止；多为其中一个站还挂着旧的同金额待付订单，付清或删除后重试"
         // A miss tells the duplicate guard to allow a fast retry: WeChat rewrites
         // its grouped notification a second later and that notice often matches.
         prefs.edit().putBoolean("${platform}_last_dispatch_matched", matched.isNotEmpty()).apply()
