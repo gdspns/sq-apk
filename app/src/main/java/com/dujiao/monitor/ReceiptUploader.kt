@@ -58,7 +58,10 @@ class ReceiptWorker(context: Context, params: WorkerParameters) : Worker(context
         if (matched.size == 1) return deliver(matched.first(), platform, eventId, amount, occurredAt, prefs)
         prefs.edit().putString("${platform}_last_callback_result",
             if (matched.isEmpty()) "没有网站匹配该金额：${notes.joinToString("；")}"
-            else "多个网站同时匹配该金额，已停止自动发货").apply()
+            else "多个网站同时匹配该金额，已停止自动发货")
+            // A miss tells the duplicate guard to allow a fast retry: WeChat rewrites
+            // its grouped notification a second later and that notice often matches.
+            .putBoolean("${platform}_last_dispatch_matched", matched.isNotEmpty()).apply()
         return if (matched.isEmpty() && retryable) Result.retry() else Result.success()
     }
 
@@ -66,21 +69,19 @@ class ReceiptWorker(context: Context, params: WorkerParameters) : Worker(context
                         occurredAt: Long, prefs: android.content.SharedPreferences): Result {
         return try {
             val response = post(binding, platform, eventId, amount, occurredAt, "receipts")
+            val matched = response.code in 200..299 && response.matched
+            val note = when {
+                matched -> "${binding.url} 已匹配订单并进入发货流程"
+                response.code in 200..299 -> "${binding.url} 已收到通知，但未找到唯一匹配订单，未自动发货"
+                response.code == 401 || response.code == 403 -> "${binding.url} 设备/签名校验失败（HTTP ${response.code}），请在该网站重新生成绑定码并重新绑定"
+                else -> "${binding.url} 回调失败（HTTP ${response.code}）"
+            }
+            prefs.edit().putString("${platform}_last_callback_result", note)
+                .putBoolean("${platform}_last_dispatch_matched", matched).apply()
             when {
-                response.code in 200..299 && response.matched -> {
-                    prefs.edit().putString("${platform}_last_callback_result", "${binding.url} 已匹配订单并进入发货流程").apply(); Result.success()
-                }
-                response.code in 200..299 -> {
-                    prefs.edit().putString("${platform}_last_callback_result", "${binding.url} 已收到通知，但未找到唯一匹配订单，未自动发货").apply(); Result.success()
-                }
                 response.code >= 500 -> Result.retry()
-                response.code == 401 || response.code == 403 -> {
-                    prefs.edit().putString("${platform}_last_callback_result", "${binding.url} 设备/签名校验失败（HTTP ${response.code}），请在该网站重新生成绑定码并重新绑定").apply()
-                    Result.failure()
-                }
-                else -> {
-                    prefs.edit().putString("${platform}_last_callback_result", "${binding.url} 回调失败（HTTP ${response.code}）").apply(); Result.failure()
-                }
+                response.code == 401 || response.code == 403 -> Result.failure()
+                else -> Result.success()
             }
         } catch (_: Exception) { Result.retry() }
     }
