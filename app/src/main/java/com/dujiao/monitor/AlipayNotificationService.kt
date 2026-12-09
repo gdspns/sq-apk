@@ -29,13 +29,13 @@ class AlipayNotificationService : NotificationListenerService() {
         val bindings = BindingStore.load(applicationContext, platform)
         val keywords = (bindings.map { it.keywords }.filter { it.isNotBlank() } + BindingStore.defaultKeywords(platform)).joinToString(",")
         val prefs = getSharedPreferences("monitor", MODE_PRIVATE)
-        prefs.edit().putLong("last_notification_at", System.currentTimeMillis()).putString("last_notification_platform", platform).apply()
+        prefs.edit().putLong("${platform}_last_notification_at", System.currentTimeMillis()).apply()
         val amount = NotificationAmountParser.parse(text, keywords)
         if (amount == null) {
-            prefs.edit().putString("last_parse_result", "已收到${if (platform == "wechat") "微信" else "支付宝"}通知，但未识别到金额").apply()
+            prefs.edit().putString("${platform}_last_parse_result", "已收到${if (platform == "wechat") "微信" else "支付宝"}通知，但未识别到金额").apply()
             return
         }
-        prefs.edit().putString("last_parse_result", "已识别金额 ¥$amount，正在查找匹配网站").apply()
+        prefs.edit().putString("${platform}_last_parse_result", "已识别金额 ¥$amount，正在查找匹配网站").apply()
         val eventId = MessageDigest.getInstance("SHA-256").digest("${sbn.key}|${sbn.postTime}|$amount".toByteArray()).joinToString("") { "%02x".format(it) }
         ReceiptUploader(applicationContext).enqueue(platform, eventId, amount, sbn.postTime)
     }

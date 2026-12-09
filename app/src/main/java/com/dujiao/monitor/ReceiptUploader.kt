@@ -31,13 +31,13 @@ class ReceiptWorker(context: Context, params: WorkerParameters) : Worker(context
                 for (binding in bindings) {
                     val response = post(binding, platform, eventId, amount, occurredAt, "probe")
                     if (response.code !in 200..299) {
-                        prefs.edit().putString("last_callback_result", "${binding.url} 不支持多网站安全查询或暂时无法访问").apply()
+                        prefs.edit().putString("${platform}_last_callback_result", "${binding.url} 不支持多网站安全查询或暂时无法访问").apply()
                         return if (response.code >= 500) Result.retry() else Result.failure()
                     }
                     if (response.matched) matched += binding
                 }
                 if (matched.size != 1) {
-                    prefs.edit().putString("last_callback_result", if (matched.isEmpty()) "所有网站均未找到匹配订单，请人工核对" else "多个网站同时匹配该金额，已停止自动发货").apply()
+                    prefs.edit().putString("${platform}_last_callback_result", if (matched.isEmpty()) "所有网站均未找到匹配订单，请人工核对" else "多个网站同时匹配该金额，已停止自动发货").apply()
                     return Result.success()
                 }
                 matched.first()
@@ -45,11 +45,11 @@ class ReceiptWorker(context: Context, params: WorkerParameters) : Worker(context
             val response = post(target, platform, eventId, amount, occurredAt, "receipts")
             when {
                 response.code in 200..299 -> {
-                    prefs.edit().putString("last_callback_result", "${target.url} 已接收到账回调").apply(); Result.success()
+                    prefs.edit().putString("${platform}_last_callback_result", "${target.url} 已接收到账回调").apply(); Result.success()
                 }
                 response.code >= 500 -> Result.retry()
                 else -> {
-                    prefs.edit().putString("last_callback_result", "${target.url} 回调失败（HTTP ${response.code}）").apply(); Result.failure()
+                    prefs.edit().putString("${platform}_last_callback_result", "${target.url} 回调失败（HTTP ${response.code}）").apply(); Result.failure()
                 }
             }
         } catch (_: Exception) { Result.retry() }
