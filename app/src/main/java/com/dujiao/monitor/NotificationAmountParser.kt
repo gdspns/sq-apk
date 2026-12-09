@@ -108,4 +108,17 @@ object NotificationAmountParser {
         val match = (if (platform == "wechat") wechatHeadline else alipayHeadline).find(t)?.value
         return (match ?: t.take(60)).replace(" ", "").trim()
     }
+
+    // A receipt sentence with its amount, ignoring every other word on the screen.
+    // Used for the on-screen path, where an Alipay result page also contains "付款方"
+    // and "付款" — the outgoing guard would otherwise reject a genuine receipt.
+    private val strongSentence = Regex(
+        "(?:你已|已)?\\s*(?:成功收款|收款到账|支付宝到账|已收款|微信支付收款)" +
+            "[^0-9]{0,10}(?:人民币|RMB|￥|¥)?\\s*$looseAmount\\s*元?"
+    )
+
+    fun strongAmount(text: String): String? {
+        val t = normalizeText(text)
+        return normalize(strongSentence.find(t)?.groupValues?.getOrNull(1))
+    }
 }

@@ -217,6 +217,8 @@ class MainActivity : AppCompatActivity() {
             appendLine("${platformName()}通知：累计 $platformCount 条，最近 ${formatTime(platformAt)}（来源：${prefs.getString("${platform}_last_source", "无")}）")
             appendLine("通知内容：${prefs.getString("${platform}_last_notification_preview", "暂无")}")
             appendLine("${platformName()}解析结果：${prefs.getString("${platform}_last_parse_result", "暂无金额解析记录")}")
+            val ignored = prefs.getString("${platform}_last_ignored_notice", "").orEmpty()
+            if (ignored.isNotBlank()) appendLine("最近忽略的通知：$ignored")
             val callbacks = prefs.getString("${platform}_recent_callbacks", "").orEmpty()
             if (callbacks.isNotBlank()) {
                 appendLine("${platformName()}最近回调（新→旧）：")
@@ -227,7 +229,7 @@ class MainActivity : AppCompatActivity() {
             val shippedAt = prefs.getLong("${platform}_last_shipped_at", 0L)
             if (shippedAt > 0) appendLine("${platformName()}最近发货：¥${prefs.getString("${platform}_last_shipped_amount", "?")} ${formatTime(shippedAt)}（${prefs.getString("${platform}_last_shipped_site", "")}）")
             if (platformError.isNotBlank()) appendLine("最近错误：$platformError")
-            if (platformCount > 0 && prefs.getString("${platform}_last_notification_preview", "").orEmpty().startsWith("（系统未提供")) {
+            if (platformCount > 0 && ignored.contains("系统未提供")) {
                 appendLine("⚠ 通知里没有文字：多为语音助手代播顶掉了原始通知，见上方黄色提示")
             }
         }

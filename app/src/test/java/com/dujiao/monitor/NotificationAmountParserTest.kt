@@ -78,4 +78,14 @@ class NotificationAmountParserTest {
         // A promo push has no receipt sentence, so a short prefix is shown instead.
         assertEquals("已转入余额查看今天有多少新老顾客>>", NotificationAmountParser.headline("已转入余额 查看今天有多少新老顾客>>", "alipay"))
     }
+
+    @Test fun strongAmountIgnoresPaymentWordingOnTheSameScreen() {
+        // An Alipay result page also shows "付款方", which the outgoing guard must not
+        // treat as money leaving the account.
+        assertEquals("0.19", NotificationAmountParser.strongAmount(
+            "收款成功 你已成功收款0.19元 付款方 张三 收款时间 03:36"))
+        assertEquals("0.19", NotificationAmountParser.strongAmount(
+            NotificationAmountParser.headline("[24条]微信收款助手: 微信支付收款0.19元(老顾客到店[朋友])", "wechat")))
+        assertNull(NotificationAmountParser.strongAmount("账户余额 888.00 元 付款方 张三"))
+    }
 }

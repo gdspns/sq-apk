@@ -45,10 +45,10 @@ object NotificationDispatcher {
         val raw = text.replace(Regex("\\s+"), " ").trim()
         val preview = NotificationAmountParser.headline(raw, platform)
         val count = prefs.getInt("${platform}_notification_count", 0) + 1
+        val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
         prefs.edit()
             .putLong("${platform}_last_notification_at", System.currentTimeMillis())
             .putInt("${platform}_notification_count", count)
-            .putString("${platform}_last_notification_preview", preview.ifBlank { "（系统未提供可读文本，仅收到通知）" })
             .putString("${platform}_last_source", source)
             .remove("${platform}_last_error")
             .apply()
@@ -63,10 +63,18 @@ object NotificationDispatcher {
 
         val amount = NotificationAmountParser.parse(text, keywords, platform)
         if (amount == null) {
-            prefs.edit().putString("${platform}_last_parse_result",
-                "已收到${if (platform == "wechat") "微信" else "支付宝"}通知，但未识别到金额（原文见通知内容）").apply()
+            // Alipay follows every receipt with promo pushes ("已转入余额…") and every
+            // QR scan with reminders. Letting those overwrite 通知内容 / 解析结果 made a
+            // successful receipt look unrecognised, so non-receipt notices are parked in
+            // their own field and the receipt lines stay on screen.
+            prefs.edit()
+                .putString("${platform}_last_ignored_notice", "$stamp $preview（无金额，已忽略）".take(90))
+                .apply()
             return
         }
+        prefs.edit()
+            .putString("${platform}_last_notification_preview", preview.ifBlank { "（系统未提供可读文本，仅收到通知）" })
+            .apply()
 
         val now = System.currentTimeMillis()
         val current = fingerprint(text)

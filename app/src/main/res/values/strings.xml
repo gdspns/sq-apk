@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="accessibility_description">读取支付宝和微信的到账通知文本，用于自动确认订单。只读取这两个应用的通知，不采集其他内容。</string>
+    <string name="accessibility_description">读取支付宝和微信的到账通知与收款结果页文字，用于自动确认订单。只在这两个应用出现收款句时读取，其他界面与内容一律不采集、不保存。</string>
 </resources>
