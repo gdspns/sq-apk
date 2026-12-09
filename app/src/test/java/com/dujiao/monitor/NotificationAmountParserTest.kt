@@ -12,6 +12,23 @@ class NotificationAmountParserTest {
         assertEquals("66.60", NotificationAmountParser.parse("人民币66.60已到账"))
     }
 
+    @Test fun parsesRealAlipayNotificationWithBalanceTail() {
+        val kw = "成功收款,支付宝到账,收款到账,你有一笔"
+        val real = "你已成功收款0.18元（老顾客消费）已转入余额 查看今天有多少新老顾客>>"
+        assertEquals("0.18", NotificationAmountParser.parse(real, kw))
+        assertEquals("0.18", NotificationAmountParser.parse(real))
+        // with title/body joined by the listener (extra spacing)
+        assertEquals("0.18", NotificationAmountParser.parse("你已成功收款0.18元 老顾客消费 已转入余额", kw))
+        // even if admin configured a non-matching prompt word
+        assertEquals("0.18", NotificationAmountParser.parse(real, "支付宝到账通知"))
+    }
+
+    @Test fun parsesGroupedAlipayNotifications() {
+        val grouped = "支付宝 现在 你已成功收款0.10元（老顾客消费）已转入余额 你已成功收款0.18元（老顾客消费）已转入余额 你已成功收款0.15元（老顾客消费）已转入余额"
+        // grouped notification takes the first receipt; order matching still guards against wrong delivery
+        assertEquals("0.10", NotificationAmountParser.parse(grouped))
+    }
+
     @Test fun ignoresUnrelatedAndOutgoingMessages() {
         assertNull(NotificationAmountParser.parse("付款成功 10.00 元"))
         assertNull(NotificationAmountParser.parse("账户余额 888.00 元"))

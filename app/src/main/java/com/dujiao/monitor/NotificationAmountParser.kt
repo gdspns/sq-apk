@@ -17,12 +17,21 @@ object NotificationAmountParser {
         if (safeWechatAmount != null) {
             return runCatching { BigDecimal(safeWechatAmount).setScale(2).toPlainString() }.getOrNull()
         }
+        // Alipay real notifications: "支付宝到账0.18元" or
+        // "你已成功收款0.18元（老顾客消费）已转入余额...".
+        // Match the verb-adjacent amount before the keyword gate so custom prompt
+        // words and title/body spacing cannot block a clearly-phrased receipt.
+        // Require "元" and a decimal to avoid matching "已转入余额" or unread counts.
+        val safeAlipayAmount = Regex("(?:成功收款|支付宝到账|收款到账)[^0-9]{0,8}([0-9]+\\.[0-9]{1,2})\\s*元").find(text)?.groupValues?.getOrNull(1)
+        if (safeAlipayAmount != null) {
+            return runCatching { BigDecimal(safeAlipayAmount).setScale(2).toPlainString() }.getOrNull()
+        }
         val configured = keywords.split(',', '，', '\n').map { it.trim() }.filter { it.isNotEmpty() }
         if (configured.isNotEmpty() && configured.none { text.contains(it, ignoreCase = true) }) return null
         if (configured.isEmpty() && !text.contains("到账") && !text.contains("收款")) return null
         val keywordPattern = configured.takeIf { it.isNotEmpty() }?.joinToString("|") { Regex.escape(it) }
         val configuredPattern = keywordPattern?.let {
-            Regex("(?:$it)[^0-9]{0,10}(?:人民币|RMB|￥|¥)?\\s*([0-9]+(?:\\.[0-9]{1,2})?)\\s*元?", RegexOption.IGNORE_CASE)
+            Regex("(?:$it)[^0-9]{0,20}(?:人民币|RMB|￥|¥)?\\s*([0-9]+(?:\\.[0-9]{1,2})?)\\s*元?", RegexOption.IGNORE_CASE)
         }
         val value = configuredPattern?.find(text)?.groupValues?.getOrNull(1)
             ?: patterns.firstNotNullOfOrNull { it.find(text)?.groupValues?.getOrNull(1) } ?: return null
