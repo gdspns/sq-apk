@@ -181,8 +181,14 @@ class MainActivity : AppCompatActivity() {
             else -> "${platformName()}正在监听，已绑定 ${bindings.size} 个网站。"
         }
         val connectedAt = prefs.getLong("listener_connected_at", 0); val checkedAt = prefs.getLong("last_self_check", 0)
-        monitorHealth.text = "监听状态：${if (listener && connectedAt > 0) "已连接" else if (listener) "正在连接" else "未连接"}\n最近连接：${formatTime(connectedAt)}\n最近自检：${formatTime(checkedAt)}\n系统每 15 分钟自动检查并尝试恢复监听。"
-        diagnostics.text = "${platformName()}最近通知：${formatTime(prefs.getLong("${platform}_last_notification_at", 0))}\n${prefs.getString("${platform}_last_parse_result", "暂无金额解析记录")}\n最近回调：${prefs.getString("${platform}_last_callback_result", "暂无")}"
+        val serviceState = if (listener && connectedAt > 0) "已连接" else if (listener) "正在连接" else "未连接"
+        val platformState = when {
+            bindings.isEmpty() -> "未添加监控网站"
+            !listener -> "系统通知权限未开启"
+            else -> "正在监听 ${bindings.size} 个网站"
+        }
+        monitorHealth.text = "系统通知监听服务（支付宝/微信共用）：$serviceState\n${platformName()}监控状态：$platformState\n最近连接：${formatTime(connectedAt)}\n最近自检：${formatTime(checkedAt)}"
+        diagnostics.text = "${platformName()}最近通知：${formatTime(prefs.getLong("${platform}_last_notification_at", 0))}\n${platformName()}解析结果：${prefs.getString("${platform}_last_parse_result", "暂无金额解析记录")}\n${platformName()}最近回调：${prefs.getString("${platform}_last_callback_result", "暂无")}"
     }
 
     private fun saveDraftIfVisible() {

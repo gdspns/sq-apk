@@ -1,4 +1,5 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="20dp">
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingLeft="20dp" android:paddingTop="20dp" android:paddingRight="20dp" android:paddingBottom="48dp">
     <RadioGroup android:id="@+id/platformTabs" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
         <RadioButton android:id="@+id/tabAlipay" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:button="@null" android:checked="true" android:gravity="center" android:text="支付宝" android:textSize="17sp"/>
         <RadioButton android:id="@+id/tabWechat" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:button="@null" android:gravity="center" android:text="微信" android:textSize="17sp"/>
@@ -18,3 +19,4 @@
     <TextView android:id="@+id/diagnostics" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:background="#F3F4F6" android:padding="12dp" android:textColor="#374151" android:textSize="14sp" android:text="最近通知：暂无"/>
     <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="16dp" android:text="只处理支付宝包名的到账通知，不上传通知原文。"/>
 </LinearLayout>
+</ScrollView>
