@@ -52,6 +52,7 @@ class AlipayNotificationService : NotificationListenerService() {
             prefs.edit().putLong("${platform}_last_notification_at", System.currentTimeMillis())
                 .putInt("${platform}_notification_count", count)
                 .putString("${platform}_last_notification_preview", preview.ifBlank { "（系统未提供可读文本，仅收到通知）" })
+                .putString("${platform}_last_extras_dump", NotificationText.dump(extras))
                 .remove("${platform}_last_error")
                 .apply()
 

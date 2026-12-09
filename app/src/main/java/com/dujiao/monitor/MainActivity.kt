@@ -1,5 +1,7 @@
 package com.dujiao.monitor
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -55,6 +57,14 @@ class MainActivity : AppCompatActivity() {
         prefs = getSharedPreferences("monitor", MODE_PRIVATE)
         url = findViewById(R.id.serverUrl); code = findViewById(R.id.registrationCode)
         status = findViewById(R.id.status); monitorHealth = findViewById(R.id.monitorHealth); diagnostics = findViewById(R.id.diagnostics)
+        // Long-press copies the whole diagnostic block, so the notification dump can
+        // be pasted back without retyping.
+        diagnostics.setOnLongClickListener {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("发卡监听诊断", diagnostics.text))
+            Toast.makeText(this, "诊断信息已复制", Toast.LENGTH_SHORT).show()
+            true
+        }
         bind = findViewById(R.id.bind); bindingList = findViewById(R.id.bindingList); bindingForm = findViewById(R.id.bindingForm)
         findViewById<RadioGroup>(R.id.platformTabs).setOnCheckedChangeListener { _, id ->
             saveDraftIfVisible()
@@ -196,6 +206,7 @@ class MainActivity : AppCompatActivity() {
         val platformAt = prefs.getLong("${platform}_last_notification_at", 0)
         val platformError = prefs.getString("${platform}_last_error", "").orEmpty()
         val otherPackage = prefs.getString("other_last_package", "").orEmpty()
+        val extrasDump = prefs.getString("${platform}_last_extras_dump", "").orEmpty()
         diagnostics.text = buildString {
             if (!listener) appendLine("⚠ 通知使用权未开启：请点上方“通知使用权”，勾选“发卡监听”后再试")
             appendLine("系统收到的通知：累计 $anyCount 条，最近 ${formatTime(anyAt)}")
@@ -204,7 +215,12 @@ class MainActivity : AppCompatActivity() {
             appendLine("${platformName()}解析结果：${prefs.getString("${platform}_last_parse_result", "暂无金额解析记录")}")
             appendLine("${platformName()}最近回调：${prefs.getString("${platform}_last_callback_result", "暂无")}")
             if (platformError.isNotBlank()) appendLine("最近错误：$platformError")
-            if (otherPackage.isNotBlank()) append("最近其他应用通知来源：$otherPackage")
+            if (otherPackage.isNotBlank()) appendLine("最近其他应用通知来源：$otherPackage")
+            if (extrasDump.isNotBlank()) {
+                appendLine("──────────")
+                appendLine("${platformName()}通知原始字段（长按本区域可复制）：")
+                append(extrasDump)
+            }
         }
     }
 

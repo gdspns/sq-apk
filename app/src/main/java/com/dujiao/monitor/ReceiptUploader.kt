@@ -32,34 +32,54 @@ class ReceiptWorker(context: Context, params: WorkerParameters) : Worker(context
             prefs.edit().putString("${platform}_last_callback_result", "未绑定可用监控网站（地址须为 https、渠道编号有效），已跳过回调").apply()
             return Result.failure()
         }
-        return try {
-            val target = if (bindings.size == 1) bindings.first() else {
-                val matched = mutableListOf<SiteBinding>()
-                for (binding in bindings) {
-                    val response = post(binding, platform, eventId, amount, occurredAt, "probe")
-                    if (response.code !in 200..299) {
-                        prefs.edit().putString("${platform}_last_callback_result", "${binding.url} 不支持多网站安全查询或暂时无法访问").apply()
-                        return if (response.code >= 500) Result.retry() else Result.failure()
-                    }
-                    if (response.matched) matched += binding
-                }
-                if (matched.size != 1) {
-                    prefs.edit().putString("${platform}_last_callback_result", if (matched.isEmpty()) "所有网站均未找到匹配订单，请人工核对" else "多个网站同时匹配该金额，已停止自动发货").apply()
-                    return Result.success()
-                }
-                matched.first()
+        // One site: straight to the receipt endpoint.
+        if (bindings.size == 1) return deliver(bindings.first(), platform, eventId, amount, occurredAt, prefs)
+
+        // Several sites: probe each one independently. A site that rejects the
+        // device (401), has not bound this platform (400) or is down must be
+        // skipped, never abort the batch — the old code returned failure on the
+        // first non-2xx site, so every later site stopped receiving receipts.
+        val matched = mutableListOf<SiteBinding>()
+        val notes = mutableListOf<String>()
+        var retryable = false
+        for (binding in bindings) {
+            val response = try {
+                post(binding, platform, eventId, amount, occurredAt, "probe")
+            } catch (_: Exception) {
+                retryable = true; notes += "${binding.url} 网络异常"; continue
             }
-            val response = post(target, platform, eventId, amount, occurredAt, "receipts")
+            when {
+                response.code in 200..299 && response.matched -> matched += binding
+                response.code in 200..299 -> notes += "${binding.url} 无匹配订单"
+                response.code >= 500 -> { retryable = true; notes += "${binding.url} HTTP ${response.code}" }
+                else -> notes += "${binding.url} HTTP ${response.code}（未绑定该平台或签名不符）"
+            }
+        }
+        if (matched.size == 1) return deliver(matched.first(), platform, eventId, amount, occurredAt, prefs)
+        prefs.edit().putString("${platform}_last_callback_result",
+            if (matched.isEmpty()) "没有网站匹配该金额：${notes.joinToString("；")}"
+            else "多个网站同时匹配该金额，已停止自动发货").apply()
+        return if (matched.isEmpty() && retryable) Result.retry() else Result.success()
+    }
+
+    private fun deliver(binding: SiteBinding, platform: String, eventId: String, amount: String,
+                        occurredAt: Long, prefs: android.content.SharedPreferences): Result {
+        return try {
+            val response = post(binding, platform, eventId, amount, occurredAt, "receipts")
             when {
                 response.code in 200..299 && response.matched -> {
-                    prefs.edit().putString("${platform}_last_callback_result", "${target.url} 已匹配订单并进入发货流程").apply(); Result.success()
+                    prefs.edit().putString("${platform}_last_callback_result", "${binding.url} 已匹配订单并进入发货流程").apply(); Result.success()
                 }
                 response.code in 200..299 -> {
-                    prefs.edit().putString("${platform}_last_callback_result", "${target.url} 已收到通知，但未找到唯一匹配订单，未自动发货").apply(); Result.success()
+                    prefs.edit().putString("${platform}_last_callback_result", "${binding.url} 已收到通知，但未找到唯一匹配订单，未自动发货").apply(); Result.success()
                 }
                 response.code >= 500 -> Result.retry()
+                response.code == 401 || response.code == 403 -> {
+                    prefs.edit().putString("${platform}_last_callback_result", "${binding.url} 设备/签名校验失败（HTTP ${response.code}），请在该网站重新生成绑定码并重新绑定").apply()
+                    Result.failure()
+                }
                 else -> {
-                    prefs.edit().putString("${platform}_last_callback_result", "${target.url} 回调失败（HTTP ${response.code}）").apply(); Result.failure()
+                    prefs.edit().putString("${platform}_last_callback_result", "${binding.url} 回调失败（HTTP ${response.code}）").apply(); Result.failure()
                 }
             }
         } catch (_: Exception) { Result.retry() }
