@@ -44,8 +44,11 @@ class ReceiptWorker(context: Context, params: WorkerParameters) : Worker(context
             }
             val response = post(target, platform, eventId, amount, occurredAt, "receipts")
             when {
+                response.code in 200..299 && response.matched -> {
+                    prefs.edit().putString("${platform}_last_callback_result", "${target.url} 已匹配订单并进入发货流程").apply(); Result.success()
+                }
                 response.code in 200..299 -> {
-                    prefs.edit().putString("${platform}_last_callback_result", "${target.url} 已接收到账回调").apply(); Result.success()
+                    prefs.edit().putString("${platform}_last_callback_result", "${target.url} 已收到通知，但未找到唯一匹配订单，未自动发货").apply(); Result.success()
                 }
                 response.code >= 500 -> Result.retry()
                 else -> {

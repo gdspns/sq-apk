@@ -10,12 +10,19 @@ object NotificationAmountParser {
     )
 
     fun parse(text: String, keywords: String = ""): String? {
+        // WeChat commonly uses "微信收款 18.88元" while the notification title is
+        // "微信收款助手". Exclude the title and require a decimal amount so unread
+        // counts such as "9条消息" can never become a receipt amount.
+        val safeWechatAmount = Regex("微信收款(?!助手)[^0-9]{0,6}([0-9]+\\.[0-9]{1,2})\\s*元").find(text)?.groupValues?.getOrNull(1)
+        if (safeWechatAmount != null) {
+            return runCatching { BigDecimal(safeWechatAmount).setScale(2).toPlainString() }.getOrNull()
+        }
         val configured = keywords.split(',', '，', '\n').map { it.trim() }.filter { it.isNotEmpty() }
         if (configured.isNotEmpty() && configured.none { text.contains(it, ignoreCase = true) }) return null
         if (configured.isEmpty() && !text.contains("到账") && !text.contains("收款")) return null
         val keywordPattern = configured.takeIf { it.isNotEmpty() }?.joinToString("|") { Regex.escape(it) }
         val configuredPattern = keywordPattern?.let {
-            Regex("(?:$it)[^0-9]{0,20}(?:人民币|RMB|￥|¥)?\\s*([0-9]+(?:\\.[0-9]{1,2})?)\\s*元?", RegexOption.IGNORE_CASE)
+            Regex("(?:$it)[^0-9]{0,10}(?:人民币|RMB|￥|¥)?\\s*([0-9]+(?:\\.[0-9]{1,2})?)\\s*元?", RegexOption.IGNORE_CASE)
         }
         val value = configuredPattern?.find(text)?.groupValues?.getOrNull(1)
             ?: patterns.firstNotNullOfOrNull { it.find(text)?.groupValues?.getOrNull(1) } ?: return null

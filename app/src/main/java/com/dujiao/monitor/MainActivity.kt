@@ -188,7 +188,7 @@ class MainActivity : AppCompatActivity() {
             else -> "正在监听 ${bindings.size} 个网站"
         }
         monitorHealth.text = "系统通知监听服务（支付宝/微信共用）：$serviceState\n${platformName()}监控状态：$platformState\n最近连接：${formatTime(connectedAt)}\n最近自检：${formatTime(checkedAt)}"
-        diagnostics.text = "${platformName()}最近通知：${formatTime(prefs.getLong("${platform}_last_notification_at", 0))}\n${platformName()}解析结果：${prefs.getString("${platform}_last_parse_result", "暂无金额解析记录")}\n${platformName()}最近回调：${prefs.getString("${platform}_last_callback_result", "暂无")}"
+        diagnostics.text = "${platformName()}最近通知：${formatTime(prefs.getLong("${platform}_last_notification_at", 0))}\n通知内容：${prefs.getString("${platform}_last_notification_preview", "暂无")}\n${platformName()}解析结果：${prefs.getString("${platform}_last_parse_result", "暂无金额解析记录")}\n${platformName()}最近回调：${prefs.getString("${platform}_last_callback_result", "暂无")}"
     }
 
     private fun saveDraftIfVisible() {

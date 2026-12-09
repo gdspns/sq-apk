@@ -46,7 +46,7 @@ object BindingStore {
     }
 
     fun defaultKeywords(platform: String): String = if (platform == "wechat")
-        "微信支付收款,微信收款助手,收款到账,成功收款"
+        "微信收款,微信支付收款,收款到账,成功收款"
     else "支付宝到账,收款到账,成功收款,你有一笔"
 
     private fun decode(raw: String): MutableList<SiteBinding> = runCatching {
