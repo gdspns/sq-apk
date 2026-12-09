@@ -1,0 +1,7 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="20dp">
+    <EditText android:id="@+id/serverUrl" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="商城地址，例如 https://shop.example.com" android:inputType="textUri"/>
+    <EditText android:id="@+id/registrationCode" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="支付渠道显示的注册码" android:inputType="textCapCharacters"/>
+    <Button android:id="@+id/bind" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="绑定网站"/>
+    <Button android:id="@+id/permission" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="打开通知使用权"/>
+    <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="16dp" android:text="只处理支付宝包名的到账通知，不上传通知原文。"/>
+</LinearLayout>
