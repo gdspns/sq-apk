@@ -23,8 +23,15 @@ class ReceiptWorker(context: Context, params: WorkerParameters) : Worker(context
         val eventId = inputData.getString("event_id") ?: return Result.failure(); val amount = inputData.getString("amount") ?: return Result.failure()
         val platform = inputData.getString("platform") ?: "alipay"
         val occurredAt = inputData.getLong("occurred_at", 0L); val prefs = applicationContext.getSharedPreferences("monitor", Context.MODE_PRIVATE)
+        if (occurredAt <= 0) {
+            prefs.edit().putString("${platform}_last_callback_result", "通知时间无效，已跳过回调").apply()
+            return Result.failure()
+        }
         val bindings = BindingStore.load(applicationContext, platform)
-        if (bindings.isEmpty() || occurredAt <= 0) return Result.failure()
+        if (bindings.isEmpty()) {
+            prefs.edit().putString("${platform}_last_callback_result", "未绑定可用监控网站（地址须为 https、渠道编号有效），已跳过回调").apply()
+            return Result.failure()
+        }
         return try {
             val target = if (bindings.size == 1) bindings.first() else {
                 val matched = mutableListOf<SiteBinding>()

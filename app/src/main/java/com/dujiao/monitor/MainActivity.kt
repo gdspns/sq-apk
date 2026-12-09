@@ -190,7 +190,22 @@ class MainActivity : AppCompatActivity() {
             else -> "正在监听 ${bindings.size} 个网站"
         }
         monitorHealth.text = "系统通知监听服务（支付宝/微信共用）：$serviceState\n${platformName()}监控状态：$platformState\n最近连接：${formatTime(connectedAt)}\n最近自检：${formatTime(checkedAt)}"
-        diagnostics.text = "${platformName()}最近通知：${formatTime(prefs.getLong("${platform}_last_notification_at", 0))}\n通知内容：${prefs.getString("${platform}_last_notification_preview", "暂无")}\n${platformName()}解析结果：${prefs.getString("${platform}_last_parse_result", "暂无金额解析记录")}\n${platformName()}最近回调：${prefs.getString("${platform}_last_callback_result", "暂无")}"
+        val anyCount = prefs.getInt("all_notification_count", 0)
+        val anyAt = prefs.getLong("all_last_notification_at", 0)
+        val platformCount = prefs.getInt("${platform}_notification_count", 0)
+        val platformAt = prefs.getLong("${platform}_last_notification_at", 0)
+        val platformError = prefs.getString("${platform}_last_error", "").orEmpty()
+        val otherPackage = prefs.getString("other_last_package", "").orEmpty()
+        diagnostics.text = buildString {
+            if (!listener) appendLine("⚠ 通知使用权未开启：请点上方“通知使用权”，勾选“发卡监听”后再试")
+            appendLine("系统收到的通知：累计 $anyCount 条，最近 ${formatTime(anyAt)}")
+            appendLine("${platformName()}通知：累计 $platformCount 条，最近 ${formatTime(platformAt)}")
+            appendLine("通知内容：${prefs.getString("${platform}_last_notification_preview", "暂无")}")
+            appendLine("${platformName()}解析结果：${prefs.getString("${platform}_last_parse_result", "暂无金额解析记录")}")
+            appendLine("${platformName()}最近回调：${prefs.getString("${platform}_last_callback_result", "暂无")}")
+            if (platformError.isNotBlank()) appendLine("最近错误：$platformError")
+            if (otherPackage.isNotBlank()) append("最近其他应用通知来源：$otherPackage")
+        }
     }
 
     private fun saveDraftIfVisible() {

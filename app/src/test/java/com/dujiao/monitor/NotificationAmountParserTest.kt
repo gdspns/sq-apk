@@ -52,4 +52,18 @@ class NotificationAmountParserTest {
         assertEquals("18.88", NotificationAmountParser.parse("微信收款助手 9条消息：微信收款18.88元", "微信收款,微信收款助手"))
         assertEquals("0.17", NotificationAmountParser.parse("[13条]微信收款助手：微信支付收款0.17元（老顾客到店[朋友]）", "微信收款,微信支付收款,收款到账,成功收款"))
     }
+
+    @Test fun wholeYuanIsAcceptedOnlyWithYuanSuffix() {
+        // A real receipt may omit decimals; unread counters must never qualify.
+        assertEquals("12.00", NotificationAmountParser.parse("支付宝到账12元"))
+        assertEquals("12.00", NotificationAmountParser.parse("支付宝到账 12 元"))
+        assertNull(NotificationAmountParser.parse("微信收款助手 9条消息"))
+        assertNull(NotificationAmountParser.parse("微信收款助手 9条消息", "微信收款,微信支付收款"))
+    }
+
+    @Test fun oneDecimalAmountIsNotDropped() {
+        // BigDecimal.setScale(2) without a rounding mode used to throw here.
+        assertEquals("12.50", NotificationAmountParser.parse("支付宝到账12.5元"))
+        assertEquals("0.30", NotificationAmountParser.parse("成功收款 0.3 元"))
+    }
 }
