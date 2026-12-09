@@ -50,6 +50,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState); setContentView(R.layout.activity_main)
+        val versionName = packageManager.getPackageInfo(packageName, 0).versionName
+        supportActionBar?.title = "发卡监听 v$versionName"
         prefs = getSharedPreferences("monitor", MODE_PRIVATE)
         url = findViewById(R.id.serverUrl); code = findViewById(R.id.registrationCode)
         status = findViewById(R.id.status); monitorHealth = findViewById(R.id.monitorHealth); diagnostics = findViewById(R.id.diagnostics)
