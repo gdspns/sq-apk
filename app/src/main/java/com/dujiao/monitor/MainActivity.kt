@@ -7,7 +7,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -48,6 +50,10 @@ class MainActivity : AppCompatActivity() {
     private var updateButton: Button? = null
     private var latestInfo: UpdateChecker.Info? = null
     private var updateBusy = false
+    // 新增：常驻通知开关按钮
+    private var keepAliveButton: Button? = null
+    private val requestPostNotificationsCode = 2107
+    private var pendingKeepAliveStart = false
     private val refreshHandler = Handler(Looper.getMainLooper())
     private val refreshStatus = object : Runnable {
         override fun run() {
@@ -88,8 +94,71 @@ class MainActivity : AppCompatActivity() {
             try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
             catch (_: Exception) { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
         }
+        // 新增：常驻通知开关（纯保活，不参与通知解析/上报）
+        keepAliveButton = findViewById(R.id.keepAlive)
+        updateKeepAliveButtonText()
+        keepAliveButton?.setOnClickListener { toggleKeepAlive() }
+        // 新增：打开应用详情页，供用户在国产 ROM 里手动开「自启动」
+        findViewById<Button>(R.id.autostart).setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            } catch (_: Exception) {
+                Toast.makeText(this, "请到系统设置 → 应用 → 发卡监听 → 自启动 手动开启", Toast.LENGTH_LONG).show()
+            }
+        }
         scheduleMonitorSelfCheck(); loadPlatform()
         setupUpdateButton()
+    }
+
+    // ---------- 新增：常驻通知（前台服务）与开机自启引导 ----------
+    private fun keepAliveEnabled() = prefs.getBoolean("keepalive_enabled", false)
+
+    private fun updateKeepAliveButtonText() {
+        val button = keepAliveButton ?: return
+        button.text = if (KeepAliveService.isRunning(this)) "关闭常驻通知（运行中）" else "开启常驻通知（保活）"
+    }
+
+    private fun toggleKeepAlive() {
+        if (keepAliveEnabled()) {
+            prefs.edit().putBoolean("keepalive_enabled", false).apply()
+            KeepAliveService.stop(this)
+            updateKeepAliveButtonText()
+            Toast.makeText(this, "已关闭常驻通知，监听仍可工作但更易被系统回收", Toast.LENGTH_LONG).show()
+            return
+        }
+        // Android 13+ 需要通知权限才能显示常驻通知；先申请，拿到结果再启动服务。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            pendingKeepAliveStart = true
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), requestPostNotificationsCode)
+            return
+        }
+        startKeepAliveNow()
+    }
+
+    private fun startKeepAliveNow() {
+        prefs.edit().putBoolean("keepalive_enabled", true).apply()
+        try {
+            KeepAliveService.start(this)
+            Toast.makeText(this, "常驻通知已开启，通知栏会保留一条提示", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            // 个别 ROM 即使豁免也可能拒绝；失败就回退开关，绝不影响监听主流程。
+            prefs.edit().putBoolean("keepalive_enabled", false).apply()
+            Toast.makeText(this, "本机型拒绝常驻通知：${e.message ?: "未知原因"}，监听功能不受影响", Toast.LENGTH_LONG).show()
+        }
+        updateKeepAliveButtonText()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != requestPostNotificationsCode) return
+        pendingKeepAliveStart = false
+        // 用户拒绝也照常启动服务：没通知权限时前台服务仍能在任务管理器里保活，
+        // 只是通知栏可能不显示常驻提示；不阻断监听。
+        startKeepAliveNow()
+        if (grantResults.isEmpty() || grantResults[0] != PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "未授予通知权限：通知栏可能看不到常驻提示，但保活仍生效", Toast.LENGTH_LONG).show()
+        }
     }
 
     // ---------- 检查更新（只新增，不碰监听与绑定逻辑） ----------
@@ -259,6 +328,8 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (isNotificationListenerEnabled()) NotificationListenerService.requestRebind(ComponentName(this, AlipayNotificationService::class.java))
+        // 新增：开机自启/常驻状态可能在系统设置页里变化，返回时刷新按钮文字
+        updateKeepAliveButtonText()
         if (::status.isInitialized) renderStatus(BindingStore.load(this, platform))
         refreshHandler.removeCallbacks(refreshStatus); refreshHandler.post(refreshStatus)
     }
@@ -284,7 +355,8 @@ class MainActivity : AppCompatActivity() {
             !listener -> "系统通知权限未开启"
             else -> "正在监听 ${bindings.size} 个网站"
         }
-        monitorHealth.text = "系统通知监听服务（支付宝/微信共用）：$serviceState\n无障碍兜底（支付宝自定义通知需要）：${if (isAccessibilityEnabled()) "已开启" else "未开启"}\n${platformName()}监控状态：$platformState\n最近连接：${formatTime(connectedAt)}\n最近自检：${formatTime(checkedAt)}"
+        val keepAliveState = if (KeepAliveService.isRunning(this)) "已开启（常驻通知）" else "未开启"
+        monitorHealth.text = "系统通知监听服务（支付宝/微信共用）：$serviceState\n无障碍兜底（支付宝自定义通知需要）：${if (isAccessibilityEnabled()) "已开启" else "未开启"}\n${platformName()}监控状态：$platformState\n常驻保活：$keepAliveState\n开机自启：国产手机请在系统设置中允许（见下方按钮说明）\n最近连接：${formatTime(connectedAt)}\n最近自检：${formatTime(checkedAt)}"
         val anyCount = prefs.getInt("all_notification_count", 0)
         val anyAt = prefs.getLong("all_last_notification_at", 0)
         val platformCount = prefs.getInt("${platform}_notification_count", 0)
