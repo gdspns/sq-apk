@@ -44,6 +44,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bindingForm: View
     private var platform = "alipay"
     private var editingIndex = -1
+    // 检查更新：null 表示还没查过，查到结果后按钮上直接显示最新版本号
+    private var updateButton: Button? = null
+    private var latestInfo: UpdateChecker.Info? = null
+    private var updateBusy = false
     private val refreshHandler = Handler(Looper.getMainLooper())
     private val refreshStatus = object : Runnable {
         override fun run() {
@@ -85,6 +89,81 @@ class MainActivity : AppCompatActivity() {
             catch (_: Exception) { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
         }
         scheduleMonitorSelfCheck(); loadPlatform()
+        setupUpdateButton()
+    }
+
+    // ---------- 检查更新（只新增，不碰监听与绑定逻辑） ----------
+    private fun setupUpdateButton() {
+        val button = findViewById<Button>(R.id.checkUpdate)
+        updateButton = button
+        val current = packageManager.getPackageInfo(packageName, 0).versionName
+        button.text = "检查更新（当前 v$current）"
+        button.setOnClickListener { onUpdateClicked() }
+    }
+
+    private fun onUpdateClicked() {
+        if (updateBusy) return
+        val button = updateButton ?: return
+        val info = latestInfo
+        // 已经查到新版本：第二次点击就直接下载
+        if (info != null && info.versionCode > UpdateChecker.currentVersionCode(this)) {
+            startUpdateDownload(info)
+            return
+        }
+        updateBusy = true
+        button.isEnabled = false
+        button.text = "正在检查更新…"
+        thread {
+            val remote = UpdateChecker.fetchManifest()
+            runOnUiThread {
+                updateBusy = false
+                button.isEnabled = true
+                val current = UpdateChecker.currentVersionCode(this)
+                val currentName = UpdateChecker.currentVersionName(this)
+                when {
+                    remote == null -> {
+                        button.text = "检查更新（当前 v$currentName）"
+                        Toast.makeText(this, "检查更新失败：网络不通或版本清单读取失败，请稍后再试", Toast.LENGTH_LONG).show()
+                    }
+                    remote.versionCode > current -> {
+                        latestInfo = remote
+                        button.text = "发现新版本 v${remote.versionName}，点此更新"
+                        AlertDialog.Builder(this)
+                            .setTitle("发现新版本 v${remote.versionName}")
+                            .setMessage((if (remote.notes.isBlank()) "本次为常规更新。" else remote.notes) +
+                                "\n\n下载完成后会弹出系统安装界面，确认安装即可覆盖当前版本，绑定关系与设置都会保留。")
+                            .setPositiveButton("立即下载") { _, _ -> startUpdateDownload(remote) }
+                            .setNegativeButton("以后再说", null)
+                            .show()
+                    }
+                    else -> {
+                        latestInfo = remote
+                        button.text = "已是最新版本 v$currentName"
+                        Toast.makeText(this, "当前已是最新版本 v$currentName", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startUpdateDownload(info: UpdateChecker.Info) {
+        if (updateBusy) return
+        updateBusy = true
+        val button = updateButton ?: return
+        button.isEnabled = false
+        button.text = "正在下载 v${info.versionName}…"
+        val handler = Handler(Looper.getMainLooper())
+        UpdateChecker.download(
+            this, info, handler,
+            onStatus = { text -> button.text = text },
+            onReadyToInstall = { apk ->
+                updateBusy = false
+                button.isEnabled = true
+                button.text = "发现新版本 v${info.versionName}，点此更新"
+                val problem = UpdateChecker.install(this, apk)
+                if (problem != null) Toast.makeText(this, problem, Toast.LENGTH_LONG).show()
+            },
+        )
     }
 
     private fun bindCurrentSite() {

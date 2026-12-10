@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 只用于把下载好的 APK 交给系统安装器（Android 7.0+ 禁止用 file:// 共享文件） -->
+<paths>
+    <external-files-path name="downloads" path="Download/" />
+</paths>
