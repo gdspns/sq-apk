@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 顶部平台切换：选中态白字，未选中态浅灰字 -->
+<!-- 顶部平台切换：选中态白字，未选中态深灰字（浅底上必须够暗，否则切过去看不见） -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:color="#FFFFFFFF" android:state_checked="true"/>
-    <item android:color="#B3FFFFFF"/>
+    <item android:color="#FF1F2937" android:state_checked="false"/>
+    <item android:color="#FFFFFFFF"/>
 </selector>

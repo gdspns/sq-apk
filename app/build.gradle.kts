@@ -1,7 +1,7 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android {
     namespace = "com.dujiao.monitor"; compileSdk = 35
-    defaultConfig { applicationId = "com.dujiao.monitor"; minSdk = 26; targetSdk = 35; versionCode = 26; versionName = "1.2.22" }
+    defaultConfig { applicationId = "com.dujiao.monitor"; minSdk = 26; targetSdk = 35; versionCode = 27; versionName = "1.2.23" }
     signingConfigs {
         create("release") {
             storeFile = file(System.getenv("DUJIAO_KEYSTORE_PATH") ?: "missing-release-keystore.jks")
