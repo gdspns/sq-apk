@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 分段切换控件的外框浅底，让两个标签看起来是一个整体 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#EFF2F6"/>
+    <corners android:radius="10dp"/>
+</shape>
