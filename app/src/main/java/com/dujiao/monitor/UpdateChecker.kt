@@ -33,7 +33,9 @@ import java.util.concurrent.Executors
  * 没有任何后台自动检查，只有用户点按钮才会联网。
  */
 object UpdateChecker {
-    private const val MANIFEST_URL = "https://raw.githubusercontent.com/gdspns/faka-monitor-apk/main/update.json"
+    // 国内手机直连 raw.githubusercontent.com 基本不通，所以清单和安装包都走自己的静态站点。
+    // GitHub 上的同名文件只是备份，不作为下载源。
+    private const val MANIFEST_URL = "https://xz.ip520.top/monitor/update.json"
     private const val APK_FILE_NAME = "monitor-update.apk"
 
     data class Info(val versionCode: Int, val versionName: String, val notes: String, val apkUrl: String)

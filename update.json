@@ -1,6 +1,6 @@
 {
-  "versionCode": 28,
-  "versionName": "1.2.24",
-  "notes": "新增底部「检查更新」按钮；支付宝/微信标签加选中底色。",
-  "apkUrl": "https://github.com/gdspns/faka-monitor-apk/releases/download/v1.2.24/monitor-v1.2.24.apk"
+  "versionCode": 29,
+  "versionName": "1.2.25",
+  "notes": "检查更新改走自己的站点，国内手机可以直接下载了（此前访问 GitHub 失败）；支付宝/微信标签加选中底色。",
+  "apkUrl": "https://xz.ip520.top/monitor/monitor-v1.2.25.apk"
 }
