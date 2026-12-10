@@ -1,6 +1,6 @@
 {
-  "versionCode": 29,
-  "versionName": "1.2.25",
-  "notes": "检查更新改走自己的站点，国内手机可以直接下载了（此前访问 GitHub 失败）；支付宝/微信标签加选中底色。",
-  "apkUrl": "https://xz.ip520.top/monitor/monitor-v1.2.25.apk"
+  "versionCode": 30,
+  "versionName": "1.2.26",
+  "notes": "新增开机自启动恢复与常驻通知保活（需在App内手动开启；国产手机请到应用详情允许自启动），降低待机后漏单概率。现有监听、绑定与发货功能不变。",
+  "apkUrl": "https://xz.ip520.top/monitor/monitor-v1.2.26.apk"
 }
