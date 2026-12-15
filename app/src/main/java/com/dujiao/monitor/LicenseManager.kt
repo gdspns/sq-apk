@@ -5,6 +5,7 @@ import android.util.Base64
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.Signature
 
 /**
  * 授权模块（阶段1+2骨架）。
@@ -37,13 +38,17 @@ object LicenseManager {
         if (LICENSE_SERVER.contains("example.com")) throw ActivationException(ActivationError.MISSING, "授权服务器地址未配置，请修改 LicenseManager.LICENSE_SERVER")
 
         val identity = DeviceIdentity(context)
+        val deviceId = identity.deviceId()
+        val timestamp = System.currentTimeMillis() / 1000
+        val signature = signDevice(context, timestamp, deviceId)
+        val headers = mapOf("X-Monitor-Timestamp" to timestamp.toString(), "X-Monitor-Signature" to signature)
         val body = JSONObject()
             .put("license_key", key)
-            .put("device_id", identity.deviceId())
+            .put("device_id", deviceId)
             .put("device_public_key", Base64.encodeToString(identity.publicKey(), Base64.NO_WRAP))
             .toString().toByteArray()
 
-        val (code, text) = post("/v1/activate", token = null, body = body)
+        val (code, text) = post("/v1/activate", token = null, body = body, extraHeaders = headers)
         if (code !in 200..299) throw errorFrom(code, text)
 
         val data = JSONObject(text)
@@ -59,12 +64,16 @@ object LicenseManager {
     /** 心跳：续期 + 上报用量 + 吊销检查。授权失效/被吊销返回 false，纯网络失败不计为吊销。 */
     fun heartbeat(context: Context): Boolean {
         val state = LicenseStore.load(context) ?: return false
+        val deviceId = DeviceIdentity(context).deviceId()
+        val timestamp = System.currentTimeMillis() / 1000
+        val signature = signDevice(context, timestamp, deviceId)
+        val headers = mapOf("X-Monitor-Timestamp" to timestamp.toString(), "X-Monitor-Signature" to signature)
         val body = JSONObject()
-            .put("device_id", DeviceIdentity(context).deviceId())
+            .put("device_id", deviceId)
             .put("callback_count", callbackCount(context))
             .toString().toByteArray()
 
-        val (code, text) = post("/v1/heartbeat", token = state.appToken, body = body)
+        val (code, text) = post("/v1/heartbeat", token = state.appToken, body = body, extraHeaders = headers)
         return when (code) {
             in 200..299 -> {
                 val data = JSONObject(text)
@@ -103,7 +112,15 @@ object LicenseManager {
         }
     }
 
-    private fun post(path: String, token: String?, body: ByteArray): Pair<Int, String> {
+    /** 用设备私钥签名（复用与到账回调一致的 SHA256withECDSA），防伪造 + 配合时间戳防重放。 */
+    private fun signDevice(context: Context, timestampSeconds: Long, deviceId: String): String {
+        val signer = Signature.getInstance("SHA256withECDSA")
+        signer.initSign(DeviceIdentity(context).privateKey())
+        signer.update("$timestampSeconds\n$deviceId".toByteArray())
+        return Base64.encodeToString(signer.sign(), Base64.NO_WRAP)
+    }
+
+    private fun post(path: String, token: String?, body: ByteArray, extraHeaders: Map<String, String> = emptyMap()): Pair<Int, String> {
         var connection: HttpURLConnection? = null
         return try {
             connection = (URL(LICENSE_SERVER + path).openConnection() as HttpURLConnection).apply {
@@ -113,6 +130,7 @@ object LicenseManager {
                 readTimeout = 10_000
                 setRequestProperty("Content-Type", "application/json")
                 if (token != null) setRequestProperty("Authorization", "Bearer $token")
+                extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
             }
             connection.outputStream.use { it.write(body) }
             val code = connection.responseCode

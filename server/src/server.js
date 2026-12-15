@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import crypto from 'node:crypto';
 import express from 'express';
 import { loadDb, saveDb } from './store.js';
 import { hashLicenseKey, signAppToken, verifyAppToken } from './auth.js';
@@ -26,6 +27,28 @@ function licenseActive(license) {
   );
 }
 
+// 设备签名校验（ECDSA P-256，DER 签名，与应用侧 SHA256withECDSA 对齐）+ 时间戳防重放。
+const CLOCK_SKEW_SECONDS = 300;
+
+function freshTimestamp(t) {
+  const n = Number(t);
+  return Number.isInteger(n) && Math.abs(nowEpoch() - n) <= CLOCK_SKEW_SECONDS;
+}
+
+function verifyDeviceSignature(publicKeyB64, timestamp, deviceId, signatureB64) {
+  try {
+    const data = Buffer.from(`${timestamp}\n${deviceId}`, 'utf8');
+    const key = crypto.createPublicKey({
+      key: Buffer.from(publicKeyB64, 'base64'),
+      format: 'der',
+      type: 'spki',
+    });
+    return crypto.verify('sha256', data, key, Buffer.from(signatureB64, 'base64'));
+  } catch {
+    return false;
+  }
+}
+
 app.get('/health', (_req, res) => res.json({ ok: true }));
 
 // ---- 激活：授权码 + 设备号 + 设备公钥 -> 应用票据 + 下发配置 ----
@@ -34,6 +57,13 @@ app.post('/v1/activate', (req, res) => {
   const { license_key: licenseKey, device_id: deviceId, device_public_key: publicKey } = req.body || {};
   if (!licenseKey || !deviceId || !publicKey) {
     return res.status(400).json({ error: 'missing_fields', message: 'license_key / device_id / device_public_key 必填' });
+  }
+  const timestamp = req.get('X-Monitor-Timestamp');
+  const signature = req.get('X-Monitor-Signature');
+  if (!timestamp || !signature) return res.status(400).json({ error: 'signature_required' });
+  if (!freshTimestamp(timestamp)) return res.status(401).json({ error: 'stale_timestamp' });
+  if (!verifyDeviceSignature(publicKey, timestamp, deviceId, signature)) {
+    return res.status(401).json({ error: 'bad_signature' });
   }
 
   const license = Object.values(db.licenses).find(
@@ -94,7 +124,19 @@ app.post('/v1/heartbeat', (req, res) => {
 
   const device = db.devices[payload.sub];
   const license = device && db.licenses[device.licenseId];
-  if (!device || !license || device.revoked || license.revoked) {
+  if (!device || !license) {
+    return res.status(403).json({ ok: false, revoked: true, active: false });
+  }
+
+  const timestamp = req.get('X-Monitor-Timestamp');
+  const signature = req.get('X-Monitor-Signature');
+  if (!timestamp || !signature) return res.status(400).json({ error: 'signature_required' });
+  if (!freshTimestamp(timestamp)) return res.status(401).json({ error: 'stale_timestamp' });
+  if (!verifyDeviceSignature(device.publicKey, timestamp, device.id, signature)) {
+    return res.status(401).json({ error: 'bad_signature' });
+  }
+
+  if (device.revoked || license.revoked) {
     return res.status(403).json({ ok: false, revoked: true, active: false });
   }
   if (license.expiresAt > 0 && nowEpoch() > license.expiresAt) {

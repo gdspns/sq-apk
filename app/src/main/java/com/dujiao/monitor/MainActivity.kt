@@ -277,6 +277,11 @@ class MainActivity : AppCompatActivity() {
     private fun bindCurrentSite() {
         val base = url.text.toString().trim().trimEnd('/'); val registrationCode = code.text.toString().trim()
         if (!base.startsWith("https://") || registrationCode.isBlank()) { status.text = "网站必须使用 HTTPS，设备绑定码不能为空。"; return }
+        val licensedSite = LicenseManager.config(this)?.siteUrl?.trimEnd('/')
+        if (licensedSite != null && !base.equals(licensedSite, ignoreCase = true)) {
+            status.text = "绑定失败：当前授权只允许绑定 $licensedSite，如需更换网站请先重新激活授权。"
+            return
+        }
         bind.isEnabled = false; bind.text = "正在绑定${platformName()}网站……"; status.text = bind.text
         thread {
             try {
