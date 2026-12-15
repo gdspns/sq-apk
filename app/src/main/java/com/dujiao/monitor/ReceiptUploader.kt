@@ -30,6 +30,11 @@ class ReceiptWorker(context: Context, params: WorkerParameters) : Worker(context
             setCallback(prefs, platform, "通知时间无效，已跳过回调")
             return Result.failure()
         }
+        // 授权门槛：未激活就拦截回调；离线宽限内先用心跳尝试续期，仍无效则停止。
+        if (!LicenseManager.isActive(applicationContext) && !LicenseManager.heartbeat(applicationContext)) {
+            setCallback(prefs, platform, "未授权：请先在 App 首页激活授权，到账回调已被拦截。")
+            return Result.failure()
+        }
         val bindings = BindingStore.load(applicationContext, platform)
         if (bindings.isEmpty()) {
             setCallback(prefs, platform, "未绑定可用监控网站（地址须为 https、渠道编号有效），已跳过回调")

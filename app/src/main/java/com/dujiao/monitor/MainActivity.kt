@@ -44,6 +44,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bind: Button
     private lateinit var bindingList: LinearLayout
     private lateinit var bindingForm: View
+    private lateinit var licenseStatus: TextView
+    private lateinit var licenseActivate: Button
     private var platform = "alipay"
     private var editingIndex = -1
     // 检查更新：null 表示还没查过，查到结果后按钮上直接显示最新版本号
@@ -106,6 +108,9 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "请到系统设置 → 应用 → 发卡监听 → 自启动 手动开启", Toast.LENGTH_LONG).show()
             }
         }
+        licenseStatus = findViewById(R.id.licenseStatus); licenseActivate = findViewById(R.id.licenseActivate)
+        licenseActivate.setOnClickListener { activateLicense() }
+        renderLicenseStatus()
         scheduleMonitorSelfCheck(); loadPlatform()
         setupUpdateButton()
     }
@@ -235,6 +240,40 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun activateLicense() {
+        val input = EditText(this)
+        input.hint = "授权码 DUJIAO-XXXX-XXXX-XXXX-XXXX"
+        AlertDialog.Builder(this)
+            .setTitle("激活授权")
+            .setMessage("输入授权码激活后，到账回调才会工作；未授权时回调会被拦截。")
+            .setView(input)
+            .setPositiveButton("激活") { _, _ ->
+                val key = input.text.toString().trim()
+                if (key.isBlank()) { Toast.makeText(this, "授权码不能为空", Toast.LENGTH_SHORT).show(); return@setPositiveButton }
+                thread {
+                    try {
+                        LicenseManager.activate(this, key)
+                        runOnUiThread { renderLicenseStatus(); Toast.makeText(this, "授权激活成功", Toast.LENGTH_LONG).show() }
+                    } catch (e: LicenseManager.ActivationException) {
+                        runOnUiThread { Toast.makeText(this, e.message ?: "激活失败", Toast.LENGTH_LONG).show() }
+                    }
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun renderLicenseStatus() {
+        if (!::licenseStatus.isInitialized) return
+        val c = LicenseManager.config(this)
+        val active = LicenseManager.isActive(this)
+        licenseStatus.text = when {
+            c == null -> "授权：未激活（未授权时到账回调会被拦截）"
+            active -> "授权：已激活 · ${c.siteUrl} · 渠道 ${c.channelId}"
+            else -> "授权：已失效/离线超时，请重新激活"
+        }
+    }
+
     private fun bindCurrentSite() {
         val base = url.text.toString().trim().trimEnd('/'); val registrationCode = code.text.toString().trim()
         if (!base.startsWith("https://") || registrationCode.isBlank()) { status.text = "网站必须使用 HTTPS，设备绑定码不能为空。"; return }
@@ -310,7 +349,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun showBindingForm(item: SiteBinding?, index: Int) {
         editingIndex = index; bindingForm.visibility = View.VISIBLE
-        url.setText(item?.url ?: prefs.getString("${platform}_draft_url", "").orEmpty())
+        val prefilled = prefs.getString("${platform}_draft_url", "").orEmpty()
+        url.setText(item?.url ?: prefilled.ifBlank { LicenseManager.config(this)?.siteUrl.orEmpty() })
         code.setText(item?.registrationCode ?: prefs.getString("${platform}_draft_code", "").orEmpty())
         url.isEnabled = true; code.isEnabled = true; bind.isEnabled = true
         bind.text = if (item == null) "绑定${platformName()}网站" else "使用新绑定码重新绑定"
@@ -331,6 +371,7 @@ class MainActivity : AppCompatActivity() {
         // 新增：开机自启/常驻状态可能在系统设置页里变化，返回时刷新按钮文字
         updateKeepAliveButtonText()
         if (::status.isInitialized) renderStatus(BindingStore.load(this, platform))
+        if (::licenseStatus.isInitialized) renderLicenseStatus()
         refreshHandler.removeCallbacks(refreshStatus); refreshHandler.post(refreshStatus)
     }
 
