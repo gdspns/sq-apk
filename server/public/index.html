@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>发卡监听 · 授权管理</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --border:#e2e5ea; --text:#1f2329; --muted:#8a919c; --primary:#2563eb; --danger:#dc2626; --ok:#16a34a; --warn:#d97706; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); font-size:14px; }
+  .hidden { display:none !important; }
+  header { display:flex; align-items:center; justify-content:space-between; padding:14px 20px; background:var(--card); border-bottom:1px solid var(--border); }
+  header h1 { font-size:18px; margin:0; }
+  main { max-width:1000px; margin:20px auto; padding:0 16px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:18px; margin-bottom:18px; }
+  .card h2 { margin:0 0 14px; font-size:15px; }
+  form { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+  input, button { font-size:14px; padding:9px 12px; border-radius:8px; border:1px solid var(--border); background:#fff; }
+  button { cursor:pointer; border:none; background:var(--primary); color:#fff; }
+  button.secondary { background:#f1f3f5; color:var(--text); border:1px solid var(--border); }
+  button.danger, button.rm { background:var(--danger); }
+  button.rm { font-size:12px; padding:2px 8px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--border); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; white-space:nowrap; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; }
+  .badge.active { background:#e7f6ec; color:var(--ok); }
+  .badge.revoked { background:#fdeaea; color:var(--danger); }
+  .badge.expired { background:#fdf0dc; color:var(--warn); }
+  .device { font-size:12px; color:var(--muted); margin:3px 0; line-height:1.7; }
+  #login { max-width:360px; margin:80px auto; padding:0 16px; }
+  #login .card { text-align:center; }
+  #login input { width:100%; margin:8px 0; }
+  #loginErr { color:var(--danger); font-size:13px; min-height:18px; }
+  #createResult { margin-top:14px; padding:12px; background:#eef7ff; border:1px solid #cfe3ff; border-radius:8px; }
+  .keybox { font-family:ui-monospace,SFMono-Regular,monospace; font-size:15px; word-break:break-all; background:#fff; border:1px dashed var(--border); padding:10px; border-radius:6px; margin:8px 0; }
+  .muted { color:var(--muted); }
+  .empty { color:var(--muted); padding:20px; text-align:center; }
+</style>
+</head>
+<body>
+  <div id="login">
+    <div class="card">
+      <h1 style="margin:0 0 6px">发卡监听 · 授权管理</h1>
+      <p class="muted">输入服务端生成的管理令牌（adminToken）登录</p>
+      <input id="token" type="password" placeholder="管理令牌">
+      <button id="loginBtn" style="width:100%">登录</button>
+      <div id="loginErr"></div>
+    </div>
+  </div>
+
+  <div id="app" class="hidden">
+    <header>
+      <h1>发卡监听 · 授权管理</h1>
+      <div>
+        <button id="refreshBtn" class="secondary">刷新</button>
+        <button id="logoutBtn" class="secondary">退出</button>
+      </div>
+    </header>
+    <main>
+      <section class="card">
+        <h2>新建授权</h2>
+        <form id="createForm">
+          <input name="site_url" placeholder="对方商城地址 https://..." required>
+          <input name="channel_id" type="number" placeholder="渠道编号" required>
+          <input name="max_devices" type="number" min="1" value="1" placeholder="设备数">
+          <input name="expires_at" type="date" placeholder="到期日（空=永久）">
+          <button type="submit">生成授权码</button>
+        </form>
+        <div id="createResult" class="hidden"></div>
+      </section>
+
+      <section class="card">
+        <h2>授权列表</h2>
+        <div id="tableWrap"></div>
+      </section>
+    </main>
+  </div>
+
+<script>
+const LS_KEY = 'sq_license_admin_token';
+let token = localStorage.getItem(LS_KEY) || '';
+
+async function api(path, method, body) {
+  const res = await fetch('/admin/api' + path, {
+    method: method || 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': 'Bearer ' + token,
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(data.error || ('HTTP ' + res.status)); e.status = res.status; throw e; }
+  return data;
+}
+
+function showLogin(err) {
+  document.getElementById('app').classList.add('hidden');
+  document.getElementById('login').classList.remove('hidden');
+  if (err) document.getElementById('loginErr').textContent = err;
+}
+
+function showApp() {
+  document.getElementById('login').classList.add('hidden');
+  document.getElementById('app').classList.remove('hidden');
+}
+
+async function login() {
+  const t = document.getElementById('token').value.trim();
+  if (!t) { document.getElementById('loginErr').textContent = '请输入管理令牌'; return; }
+  try {
+    const res = await fetch('/admin/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + t },
+      body: JSON.stringify({}),
+    });
+    if (!res.ok) throw new Error('unauthorized');
+    token = t; localStorage.setItem(LS_KEY, token);
+    document.getElementById('loginErr').textContent = '';
+    showApp(); load();
+  } catch (e) {
+    document.getElementById('loginErr').textContent = '登录失败：管理令牌不正确';
+  }
+}
+
+function fmtTime(e) { return e ? new Date(e * 1000).toLocaleString('zh-CN', { hour12: false }) : '—'; }
+function fmtExpire(e) { return e === 0 ? '永久' : new Date(e * 1000).toLocaleDateString('zh-CN'); }
+
+function badge(s) {
+  const map = { active: '有效', revoked: '已吊销', expired: '已到期' };
+  return '<span class="badge ' + s + '">' + (map[s] || s) + '</span>';
+}
+
+function escapeHtml(s) {
+  const m = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return String(s).replace(/[&<>"']/g, (c) => m[c]);
+}
+
+function render(licenses) {
+  const wrap = document.getElementById('tableWrap');
+  if (!licenses.length) { wrap.innerHTML = '<div class="empty">还没有授权，先在「新建授权」里生成一张。</div>'; return; }
+  let html = '<table><thead><tr><th>授权码</th><th>商城</th><th>渠道</th><th>设备</th><th>到期</th><th>状态</th><th></th></tr></thead><tbody>';
+  for (const l of licenses) {
+    const devices = l.devices.map((d) =>
+      '<div class="device">' + escapeHtml(d.id) + ' · 最近在线 ' + fmtTime(d.last_seen_at) +
+      (d.revoked ? ' <span class="badge revoked">已吊销</span>'
+                  : ' <button class="rm" data-device="' + d.id + '">吊销设备</button>') +
+      '</div>'
+    ).join('');
+    html += '<tr>' +
+      '<td><code>' + escapeHtml(l.key_prefix) + '</code></td>' +
+      '<td>' + escapeHtml(l.site_url) + '</td>' +
+      '<td>' + l.channel_id + '</td>' +
+      '<td>' + (devices || '<span class="muted">未激活</span>') + '</td>' +
+      '<td>' + fmtExpire(l.expires_at) + '</td>' +
+      '<td>' + badge(l.status) + '</td>' +
+      '<td>' + (l.status === 'active' ? '<button class="danger" data-license="' + l.id + '">吊销授权</button>' : '') + '</td>' +
+      '</tr>';
+  }
+  html += '</tbody></table>';
+  wrap.innerHTML = html;
+}
+
+async function load() {
+  try {
+    const data = await api('/licenses');
+    render(data.licenses);
+  } catch (e) {
+    if (e.status === 401) { localStorage.removeItem(LS_KEY); token = ''; showLogin('登录已失效，请重新输入管理令牌'); }
+    else alert('加载失败：' + e.message);
+  }
+}
+
+async function createLicense(ev) {
+  ev.preventDefault();
+  const f = document.getElementById('createForm');
+  const fd = new FormData(f);
+  const body = {
+    site_url: String(fd.get('site_url') || '').trim(),
+    channel_id: Number(fd.get('channel_id')),
+    max_devices: Number(fd.get('max_devices') || 1),
+    expires_at: fd.get('expires_at') || '',
+  };
+  const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = '生成中…';
+  try {
+    const r = await api('/licenses', 'POST', body);
+    const box = document.getElementById('createResult');
+    box.classList.remove('hidden');
+    box.innerHTML = '<b>授权码（只显示这一次，请立即保存）：</b>' +
+      '<div class="keybox">' + escapeHtml(r.license_key) + '</div>' +
+      '<button id="copyKey" class="secondary">复制授权码</button>';
+    document.getElementById('copyKey').onclick = () => {
+      navigator.clipboard.writeText(r.license_key).then(() => alert('已复制'), () => alert('复制失败，请手动复制'));
+    };
+    f.reset();
+    load();
+  } catch (e) {
+    alert('创建失败：' + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = '生成授权码';
+  }
+}
+
+document.getElementById('loginBtn').addEventListener('click', login);
+document.getElementById('token').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
+document.getElementById('logoutBtn').addEventListener('click', () => { localStorage.removeItem(LS_KEY); token = ''; showLogin(); });
+document.getElementById('refreshBtn').addEventListener('click', load);
+document.getElementById('createForm').addEventListener('submit', createLicense);
+
+document.getElementById('tableWrap').addEventListener('click', async (e) => {
+  const li = e.target.dataset.license;
+  const di = e.target.dataset.device;
+  if (!li && !di) return;
+  if (!confirm('确认吊销 ' + (li ? ('授权 ' + li) : ('设备 ' + di)) + ' ？吊销后无法使用。')) return;
+  try {
+    if (li) await api('/licenses/' + li + '/revoke', 'POST', {});
+    else await api('/devices/' + di + '/revoke', 'POST', {});
+    load();
+  } catch (err) { alert('操作失败：' + err.message); }
+});
+
+if (token) { showApp(); load(); } else { showLogin(); }
+</script>
+</body>
+</html>

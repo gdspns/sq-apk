@@ -20,8 +20,8 @@ import java.net.URL
  * 所有联网方法都在当前线程同步执行，调用方放到子线程（本仓库惯例用 `thread {}`）。
  */
 object LicenseManager {
-    // TODO: 替换为你的授权服务器地址；正式构建建议用 BuildConfig 注入，不要写死 URL。
-    private const val LICENSE_SERVER = "https://license.example.com"
+    // 授权服务器地址（控制面）。正式构建建议用 BuildConfig 注入。
+    private const val LICENSE_SERVER = "https://sq.92fk.top"
 
     // 离线宽限：72 小时内无网络仍判定为可用，超出需重新心跳续期。
     private const val OFFLINE_GRACE_MS = 72L * 60 * 60 * 1000

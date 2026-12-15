@@ -1,6 +1,11 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { loadDb, saveDb } from './store.js';
 import { hashLicenseKey, signAppToken, verifyAppToken } from './auth.js';
+import adminRouter from './admin.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app = express();
 app.use(express.json());
@@ -155,8 +160,14 @@ app.post('/v1/revoke', (req, res) => {
   return res.status(400).json({ error: 'license_key 或 device_id 二选一' });
 });
 
+// ---- 管理后台（可视化授权界面 + 管理 API）----
+app.use('/admin/api', adminRouter);
+app.use(express.static(path.join(__dirname, '..', 'public')));
+
 const PORT = process.env.PORT || 8787;
 app.listen(PORT, () => {
-  loadDb();
+  const db = loadDb();
   console.log(`license-server listening on http://localhost:${PORT}`);
+  console.log(`管理后台: http://localhost:${PORT}/`);
+  console.log(`管理令牌: ${db.meta.adminToken}（请妥善保管，登录后台用）`);
 });
