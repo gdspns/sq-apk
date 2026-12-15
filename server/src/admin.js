@@ -1,7 +1,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import { loadDb, saveDb } from './store.js';
-import { hashLicenseKey, generateLicenseKey } from './auth.js';
+import { hashLicenseKey, generateLicenseKey, verifyPassword, signAdminToken, verifyAppToken } from './auth.js';
 
 const admin = express.Router();
 const nowEpoch = () => Math.floor(Date.now() / 1000);
@@ -14,10 +14,15 @@ const bearer = (req) => {
 function requireAdmin(req, res, next) {
   const db = loadDb();
   const token = bearer(req) || req.get('X-Admin-Token');
-  if (!token || token !== db.meta.adminToken) {
-    return res.status(401).json({ error: 'unauthorized' });
+  if (!token) return res.status(401).json({ error: 'unauthorized' });
+  if (token === db.meta.adminToken) return next(); // 兼容旧的管理令牌
+  try {
+    const payload = verifyAppToken(db.meta.jwtSecret, token);
+    if (payload.scope === 'admin') return next();
+  } catch {
+    /* fallthrough to 401 */
   }
-  next();
+  return res.status(401).json({ error: 'unauthorized' });
 }
 
 function licenseStatus(license) {
@@ -49,12 +54,22 @@ function presentLicense(db, license) {
   };
 }
 
-// 校验管理令牌（前端登录用；adminToken 也可从 data/db.json 的 meta.adminToken 查看）。
+// 登录：支持 账号+密码（返回短期会话票据）；也兼容旧 adminToken。
 admin.post('/login', (req, res) => {
   const db = loadDb();
-  const token = bearer(req) || req.get('X-Admin-Token') || (req.body || {}).token;
-  if (!token || token !== db.meta.adminToken) return res.status(401).json({ error: 'unauthorized' });
-  res.json({ ok: true });
+  const { username, password, token: legacyToken } = req.body || {};
+  const legacy = bearer(req) || req.get('X-Admin-Token') || legacyToken;
+
+  if (legacy === db.meta.adminToken) {
+    const name = db.meta.adminUsername || 'admin';
+    return res.json({ ok: true, username: name, token: signAdminToken(db.meta.jwtSecret, { username: name, ttlSeconds: 12 * 3600 }) });
+  }
+  if (username && password && db.meta.adminUsername && db.meta.adminPasswordHash) {
+    if (username === db.meta.adminUsername && verifyPassword(password, db.meta.adminPasswordHash)) {
+      return res.json({ ok: true, username, token: signAdminToken(db.meta.jwtSecret, { username, ttlSeconds: 12 * 3600 }) });
+    }
+  }
+  return res.status(401).json({ error: 'unauthorized' });
 });
 
 admin.get('/licenses', requireAdmin, (req, res) => {

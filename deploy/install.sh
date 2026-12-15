@@ -2,19 +2,21 @@
 set -euo pipefail
 
 # 发卡监听 · 授权服务 一键安装
-# 用法：在仓库根目录运行  ./deploy/install.sh <域名>
-#   例：./deploy/install.sh sq.92fk.top
-# 前提：本脚本所在仓库的 server/ 目录会被拷贝到服务器（当前机器）部署。
+# 用法：./deploy/install.sh <域名> [管理账号] [管理密码]
+#   例：./deploy/install.sh sq.92fk.top admin MyP@ssw0rd
+# 不传账号密码会交互式询问。
 
 DOMAIN="${1:-}"
+ADMIN_USER="${2:-}"
+ADMIN_PASS="${3:-}"
 APP_NAME="sqapk"
 APP_DIR="/opt/${APP_NAME}"
 PORT="${PORT:-8787}"
 
-if [[ -z "$DOMAIN" ]]; then
-  read -r -p "请输入域名(不带 http/https，如 sq.92fk.top): " DOMAIN
-fi
 [[ -n "$DOMAIN" ]] || { echo "缺少域名"; exit 1; }
+if [[ -z "$ADMIN_USER" ]]; then read -r -p "管理账号(默认 admin): " ADMIN_USER; ADMIN_USER="${ADMIN_USER:-admin}"; fi
+if [[ -z "$ADMIN_PASS" ]]; then read -r -s -p "管理密码(输入不回显): " ADMIN_PASS; echo; fi
+[[ -n "$ADMIN_PASS" ]] || { echo "缺少管理密码"; exit 1; }
 
 SRC_DIR="$(cd "$(dirname "$0")/.." && pwd)/server"
 [[ -d "$SRC_DIR" ]] || { echo "找不到 server/ 源码目录：$SRC_DIR"; exit 1; }
@@ -35,6 +37,8 @@ echo "[3/6] 安装依赖 ..."
 ( cd "$APP_DIR" && npm install --omit=dev --no-fund --no-audit >/dev/null 2>&1 || npm install --no-fund --no-audit )
 
 echo "[4/6] 写入 systemd 服务 ..."
+# 只把密码的加盐哈希写进 systemd，不在服务文件里留明文密码
+ADMIN_PASSWORD_HASH="$("$NODE_BIN" -e "const c=require('crypto');const s=c.randomBytes(16).toString('hex');console.log(s+':'+c.scryptSync(process.argv[1],s,64).toString('hex'))" "$ADMIN_PASS")"
 cat > "/etc/systemd/system/${APP_NAME}.service" <<EOF
 [Unit]
 Description=SQ APK License Server
@@ -44,6 +48,8 @@ After=network.target
 Type=simple
 WorkingDirectory=${APP_DIR}
 Environment=PORT=${PORT}
+Environment=SQAPK_ADMIN_USER=${ADMIN_USER}
+Environment=SQAPK_ADMIN_PASSWORD_HASH=${ADMIN_PASSWORD_HASH}
 ExecStart=${NODE_BIN} ${APP_DIR}/src/server.js
 Restart=always
 RestartSec=3
@@ -75,19 +81,19 @@ EOF
     caddy reload --config "$CADDYFILE" --adapter caddyfile 2>/dev/null || true
   fi
 else
-  echo "  [跳过] 未找到 $CADDYFILE，请手动添加："
-  echo "  ${DOMAIN} { reverse_proxy 127.0.0.1:${PORT} }"
+  echo "  [跳过] 未找到 $CADDYFILE，请手动添加：${DOMAIN} { reverse_proxy 127.0.0.1:${PORT} }"
 fi
 
 echo "[6/6] 完成"
-TOKEN="$(node -e "try{console.log(require('${APP_DIR}/data/db.json').meta.adminToken)}catch(e){console.log('未生成，见 ' + '${APP_DIR}/data/db.json')}" 2>/dev/null || true)"
 cat <<EOF
 
 ================================================================
   部署完成
-  授权后台        : https://${DOMAIN}/
-  APK 授权接口    : https://${DOMAIN}/v1/activate
-  管理令牌(adminToken): ${TOKEN}
+  授权后台     : https://${DOMAIN}/
+  APK 授权接口 : https://${DOMAIN}/v1/activate
+  管理账号     : ${ADMIN_USER}
+  管理密码     : ${ADMIN_PASS}
 ================================================================
-  卸载： ./deploy/uninstall.sh ${DOMAIN}
+  卸载     : ./deploy/uninstall.sh ${DOMAIN}
+  改密码   : 重新运行本脚本并传新账号密码即可
 EOF

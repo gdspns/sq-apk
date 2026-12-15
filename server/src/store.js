@@ -14,6 +14,8 @@ function emptyDb() {
     meta: {
       jwtSecret: crypto.randomBytes(32).toString('hex'),
       adminToken: crypto.randomBytes(24).toString('hex'),
+      adminUsername: 'admin',
+      adminPasswordHash: null,
     },
     // key: licenseId
     licenses: {},

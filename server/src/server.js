@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import express from 'express';
 import { loadDb, saveDb } from './store.js';
-import { hashLicenseKey, signAppToken, verifyAppToken } from './auth.js';
+import { hashLicenseKey, signAppToken, verifyAppToken, hashPassword } from './auth.js';
 import adminRouter from './admin.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -206,10 +206,24 @@ app.post('/v1/revoke', (req, res) => {
 app.use('/admin/api', adminRouter);
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
+// 从环境变量注入管理账号密码（systemd 里只存密码哈希，不留明文）
+function applyAdminCredentials(db) {
+  const user = process.env.SQAPK_ADMIN_USER;
+  const pass = process.env.SQAPK_ADMIN_PASSWORD;
+  const passHash = process.env.SQAPK_ADMIN_PASSWORD_HASH;
+  if (user && (pass || passHash)) {
+    db.meta.adminUsername = user;
+    db.meta.adminPasswordHash = passHash || hashPassword(pass);
+    saveDb();
+  }
+}
+
 const PORT = process.env.PORT || 8787;
 app.listen(PORT, () => {
   const db = loadDb();
+  applyAdminCredentials(db);
   console.log(`license-server listening on http://localhost:${PORT}`);
   console.log(`管理后台: http://localhost:${PORT}/`);
-  console.log(`管理令牌: ${db.meta.adminToken}（请妥善保管，登录后台用）`);
+  console.log(`管理账号: ${db.meta.adminUsername || '(未设置账号密码)'}`);
+  console.log(`旧管理令牌: ${db.meta.adminToken}`);
 });

@@ -42,8 +42,9 @@
   <div id="login">
     <div class="card">
       <h1 style="margin:0 0 6px">发卡监听 · 授权管理</h1>
-      <p class="muted">输入服务端生成的管理令牌（adminToken）登录</p>
-      <input id="token" type="password" placeholder="管理令牌">
+      <p class="muted">输入部署时设置的管理账号密码登录</p>
+      <input id="username" type="text" placeholder="管理账号" autocomplete="username">
+      <input id="password" type="password" placeholder="管理密码" autocomplete="current-password">
       <button id="loginBtn" style="width:100%">登录</button>
       <div id="loginErr"></div>
     </div>
@@ -107,20 +108,22 @@ function showApp() {
 }
 
 async function login() {
-  const t = document.getElementById('token').value.trim();
-  if (!t) { document.getElementById('loginErr').textContent = '请输入管理令牌'; return; }
+  const u = document.getElementById('username').value.trim();
+  const p = document.getElementById('password').value;
+  if (!u || !p) { document.getElementById('loginErr').textContent = '请输入账号和密码'; return; }
   try {
     const res = await fetch('/admin/api/login', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + t },
-      body: JSON.stringify({}),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: u, password: p }),
     });
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error('unauthorized');
-    token = t; localStorage.setItem(LS_KEY, token);
+    token = data.token; localStorage.setItem(LS_KEY, token);
     document.getElementById('loginErr').textContent = '';
     showApp(); load();
   } catch (e) {
-    document.getElementById('loginErr').textContent = '登录失败：管理令牌不正确';
+    document.getElementById('loginErr').textContent = '登录失败：账号或密码不正确';
   }
 }
 
@@ -203,7 +206,7 @@ async function createLicense(ev) {
 }
 
 document.getElementById('loginBtn').addEventListener('click', login);
-document.getElementById('token').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
+document.getElementById('password').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
 document.getElementById('logoutBtn').addEventListener('click', () => { localStorage.removeItem(LS_KEY); token = ''; showLogin(); });
 document.getElementById('refreshBtn').addEventListener('click', load);
 document.getElementById('createForm').addEventListener('submit', createLicense);
