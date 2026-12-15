@@ -1,0 +1,15 @@
+{
+  "name": "sq-apk-license-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "发卡监听 APK 的授权服务骨架：控制面集中做激活/心跳/吊销，数据面（到账回调）仍直连对方商城。",
+  "scripts": {
+    "start": "node src/server.js",
+    "seed": "node src/seed.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2"
+  }
+}
