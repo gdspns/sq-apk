@@ -1,6 +1,6 @@
 {
-  "versionCode": 33,
-  "versionName": "1.2.29",
-  "notes": "更名为 SQ收款监听；新增授权系统：后台发卡激活、到账回调授权拦截、吊销即时生效、首页显示授权到期时间、激活/心跳 ECDSA 签名防重放、绑定域名硬校验。",
-  "apkUrl": "https://xz.ip520.top/monitor/monitor-v1.2.29.apk"
+  "versionCode": 34,
+  "versionName": "1.2.30",
+  "notes": "更名为 SQ收款监听；授权系统：后台发卡激活、到账回调授权拦截、吊销即时生效、显示到期时间、激活/心跳 ECDSA 防重放、绑定域名硬校验、授权码客户名备注。检查更新改从 windows/AQ-APK 读取。",
+  "apkUrl": "https://xz.ip520.top/windows/AQ-APK/sq-qpk-v1.2.30.apk"
 }
