@@ -1,6 +1,6 @@
 import express from 'express';
 import crypto from 'node:crypto';
-import { loadDb, saveDb } from './store.js';
+import { loadDb, saveDb, dataSource, describeState, replaceDb } from './store.js';
 import { hashLicenseKey, generateLicenseKey, verifyPassword, signAdminToken, verifyAppToken } from './auth.js';
 import { asyncHandler } from './http.js';
 
@@ -146,6 +146,38 @@ admin.post('/devices/:deviceId/revoke', requireAdmin, asyncHandler(async (req, r
   device.revoked = true;
   await saveDb();
   res.json({ ok: true, id: device.id });
+}));
+
+// ---- 数据源状态：让后台一眼看出是连上 Supabase 还是退回本地文件 ----
+admin.get('/status', requireAdmin, asyncHandler(async (req, res) => {
+  const db = await loadDb();
+  const state = await describeState();
+  res.json({
+    mode: dataSource(),
+    ...state,
+    counts: {
+      licenses: Object.keys(db.licenses).length,
+      devices: Object.keys(db.devices).length,
+    },
+  });
+}));
+
+// ---- 导出备份：返回完整数据（含 meta，便于整库还原）----
+admin.get('/export', requireAdmin, asyncHandler(async (req, res) => {
+  const db = await loadDb();
+  res.json({ ok: true, exported_at: new Date().toISOString(), data: db });
+}));
+
+// ---- 导入恢复：用一份完整备份覆盖当前数据 ----
+admin.post('/import', requireAdmin, asyncHandler(async (req, res) => {
+  const incoming = (req.body && req.body.data) || req.body;
+  try {
+    await replaceDb(incoming);
+    const db = await loadDb();
+    res.json({ ok: true, counts: { licenses: Object.keys(db.licenses).length, devices: Object.keys(db.devices).length } });
+  } catch (e) {
+    res.status(400).json({ error: e.message || '导入失败' });
+  }
 }));
 
 export default admin;

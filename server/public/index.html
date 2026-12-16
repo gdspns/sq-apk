@@ -56,12 +56,25 @@
     <header>
       <h1>发卡监听 · 授权管理</h1>
       <div>
+        <span id="dsBadge" class="badge"></span>
         <button id="themeBtn" class="secondary">浅色模式</button>
         <button id="refreshBtn" class="secondary">刷新</button>
         <button id="logoutBtn" class="secondary">退出</button>
       </div>
     </header>
     <main>
+      <section class="card">
+        <h2>数据源 / 备份</h2>
+        <div id="dsInfo" class="muted" style="margin-bottom:10px">检测中…</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <button id="exportBtn" class="secondary">导出备份(JSON)</button>
+          <label class="secondary" style="padding:9px 12px;border-radius:8px;border:1px solid var(--border);cursor:pointer;background:var(--bg);color:var(--text)">
+            选择备份文件<input id="importFile" type="file" accept="application/json,.json" style="display:none">
+          </label>
+          <button id="importBtn" class="danger">导入并覆盖</button>
+          <span id="importHint" class="muted"></span>
+        </div>
+      </section>
       <section class="card">
         <h2>新建授权</h2>
         <form id="createForm">
@@ -190,6 +203,67 @@ async function load() {
     if (e.status === 401) { localStorage.removeItem(LS_KEY); token = ''; showLogin('登录已失效，请重新输入管理令牌'); }
     else alert('加载失败：' + e.message);
   }
+  loadStatus();
+}
+
+async function loadStatus() {
+  const badge = document.getElementById('dsBadge');
+  const info = document.getElementById('dsInfo');
+  try {
+    const s = await api('/status');
+    if (s.mode === 'supabase') {
+      if (s.reachable && s.hasRow) {
+        badge.className = 'badge active'; badge.textContent = 'Supabase ✓';
+        info.textContent = '已连接 Supabase 外部数据库，重启/更新源码不会丢数据。最后写入：' + (s.updatedAt ? new Date(s.updatedAt).toLocaleString('zh-CN', { hour12: false }) : '—');
+      } else if (s.reachable && !s.hasRow) {
+        badge.className = 'badge expired'; badge.textContent = 'Supabase 空库';
+        info.textContent = '已连上 Supabase 但还没有数据行（首次写入后出现）。';
+      } else {
+        badge.className = 'badge revoked'; badge.textContent = 'Supabase 不可达';
+        info.textContent = '配置了 Supabase 但连不上：' + (s.error || ('HTTP ' + s.http));
+      }
+    } else {
+      badge.className = 'badge revoked'; badge.textContent = '本地文件模式 ⚠';
+      info.textContent = '未检测到 SUPABASE_URL / SUPABASE_SERVICE_KEY，当前写本地文件——容器重启会丢数据！请去 minipaas 配好这两个环境变量（各一条、值不能折行）。';
+    }
+    info.textContent += ' 授权 ' + s.counts.licenses + ' · 设备 ' + s.counts.devices;
+  } catch (e) {
+    badge.className = 'badge'; badge.textContent = '';
+    info.textContent = '数据源状态获取失败：' + e.message;
+  }
+}
+
+async function exportBackup() {
+  try {
+    const r = await api('/export');
+    const text = JSON.stringify(r.data, null, 2);
+    const blob = new Blob([text], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'sqapk-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  } catch (e) { alert('导出失败：' + e.message); }
+}
+
+async function importBackup() {
+  const input = document.getElementById('importFile');
+  const hint = document.getElementById('importHint');
+  if (!input.files || !input.files[0]) { alert('请先选择备份文件'); return; }
+  if (!confirm('导入会用该备份【覆盖】当前全部数据（授权、设备、管理员），确认继续？')) return;
+  try {
+    const text = await input.files[0].text();
+    const parsed = JSON.parse(text);
+    const data = parsed.data || parsed; // 兼容 {data:{...}} 与直接整库
+    hint.textContent = '导入中…';
+    const r = await api('/import', 'POST', { data });
+    hint.textContent = '已导入：授权 ' + r.counts.licenses + ' · 设备 ' + r.counts.devices;
+    input.value = '';
+    load();
+  } catch (e) {
+    hint.textContent = '';
+    alert('导入失败：' + e.message);
+  }
 }
 
 async function createLicense(ev) {
@@ -227,6 +301,8 @@ document.getElementById('password').addEventListener('keydown', (e) => { if (e.k
 document.getElementById('logoutBtn').addEventListener('click', () => { localStorage.removeItem(LS_KEY); token = ''; showLogin(); });
 document.getElementById('refreshBtn').addEventListener('click', load);
 document.getElementById('createForm').addEventListener('submit', createLicense);
+document.getElementById('exportBtn').addEventListener('click', exportBackup);
+document.getElementById('importBtn').addEventListener('click', importBackup);
 
 document.getElementById('tableWrap').addEventListener('click', async (e) => {
   const del = e.target.dataset.del;
