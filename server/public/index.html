@@ -78,6 +78,7 @@
       <section class="card">
         <h2>新建授权</h2>
         <form id="createForm">
+          <input name="remark" placeholder="客户名/备注（可选）">
           <input name="site_url" placeholder="对方商城地址 https://..." required>
           <input name="channel_id" type="number" placeholder="渠道编号" required>
           <input name="max_devices" type="number" min="1" value="1" placeholder="设备数">
@@ -170,7 +171,7 @@ function escapeHtml(s) {
 function render(licenses) {
   const wrap = document.getElementById('tableWrap');
   if (!licenses.length) { wrap.innerHTML = '<div class="empty">还没有授权，先在「新建授权」里生成一张。</div>'; return; }
-  let html = '<table><thead><tr><th>授权码</th><th>商城</th><th>渠道</th><th>设备</th><th>到期</th><th>状态</th><th>操作</th></tr></thead><tbody>';
+  let html = '<table><thead><tr><th>授权码</th><th>备注</th><th>商城</th><th>渠道</th><th>设备</th><th>到期</th><th>状态</th><th>操作</th></tr></thead><tbody>';
   for (const l of licenses) {
     const devices = l.devices.map((d) =>
       '<div class="device">' + escapeHtml(d.id) + ' · 最近在线 ' + fmtTime(d.last_seen_at) +
@@ -183,6 +184,7 @@ function render(licenses) {
       : '';
     html += '<tr>' +
       '<td><code>' + escapeHtml(l.key_prefix) + '</code></td>' +
+      '<td>' + (l.remark ? escapeHtml(l.remark) : '<span class="muted">—</span>') + ' <button class="rm-remark" data-remark="' + l.id + '" data-remarkval="' + escapeHtml(l.remark || '') + '">改</button></td>' +
       '<td>' + escapeHtml(l.site_url) + '</td>' +
       '<td>' + l.channel_id + '</td>' +
       '<td>' + (devices || '<span class="muted">未激活</span>') + '</td>' +
@@ -271,6 +273,7 @@ async function createLicense(ev) {
   const f = document.getElementById('createForm');
   const fd = new FormData(f);
   const body = {
+    remark: String(fd.get('remark') || '').trim(),
     site_url: String(fd.get('site_url') || '').trim(),
     channel_id: Number(fd.get('channel_id')),
     max_devices: Number(fd.get('max_devices') || 1),
@@ -309,6 +312,14 @@ document.getElementById('tableWrap').addEventListener('click', async (e) => {
   if (del) {
     if (!confirm('确认删除该授权？删除后无法恢复，且会连同其已绑定设备记录一起移除。')) return;
     try { await api('/licenses/' + del, 'DELETE', {}); load(); }
+    catch (err) { alert('操作失败：' + err.message); }
+    return;
+  }
+  const rm = e.target.dataset.remark;
+  if (rm) {
+    const val = prompt('客户名 / 备注（留空则清除）：', e.target.dataset.remarkval || '');
+    if (val === null) return;
+    try { await api('/licenses/' + rm + '/remark', 'POST', { remark: val.trim() }); load(); }
     catch (err) { alert('操作失败：' + err.message); }
     return;
   }

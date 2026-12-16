@@ -44,6 +44,7 @@ function presentLicense(db, license) {
   return {
     id: license.id,
     key_prefix: license.keyPrefix,
+    remark: license.remark || '',
     site_url: license.siteUrl,
     channel_id: license.channelId,
     max_devices: license.maxDevices,
@@ -83,7 +84,7 @@ admin.get('/licenses', requireAdmin, asyncHandler(async (req, res) => {
 
 admin.post('/licenses', requireAdmin, asyncHandler(async (req, res) => {
   const db = await loadDb();
-  const { site_url: siteUrl, channel_id: channelIdRaw, max_devices: maxDevicesRaw, expires_at: expiresRaw } = req.body || {};
+  const { site_url: siteUrl, channel_id: channelIdRaw, max_devices: maxDevicesRaw, expires_at: expiresRaw, remark: remarkRaw } = req.body || {};
 
   const site = String(siteUrl || '').trim().replace(/\/+$/, '');
   if (!/^https:\/\//.test(site)) return res.status(400).json({ error: 'site_url 必须以 https:// 开头' });
@@ -92,6 +93,7 @@ admin.post('/licenses', requireAdmin, asyncHandler(async (req, res) => {
   if (!Number.isInteger(channelId) || channelId <= 0) return res.status(400).json({ error: 'channel_id 无效' });
 
   const maxDevices = Number.isInteger(Number(maxDevicesRaw)) && Number(maxDevicesRaw) > 0 ? Number(maxDevicesRaw) : 1;
+  const remark = String(remarkRaw || '').trim().slice(0, 120);
 
   let expiresAt = 0; // 0 = 永久
   if (expiresRaw && expiresRaw !== '0' && expiresRaw !== '') {
@@ -106,6 +108,7 @@ admin.post('/licenses', requireAdmin, asyncHandler(async (req, res) => {
     id,
     keyHash: hashLicenseKey(key),
     keyPrefix: key.slice(0, 11),
+    remark,
     siteUrl: site,
     channelId,
     maxDevices,
@@ -117,6 +120,16 @@ admin.post('/licenses', requireAdmin, asyncHandler(async (req, res) => {
   await saveDb();
 
   res.json({ ok: true, license_key: key, license: presentLicense(db, db.licenses[id]) });
+}));
+
+// 修改授权备注（客户名）。
+admin.post('/licenses/:id/remark', requireAdmin, asyncHandler(async (req, res) => {
+  const db = await loadDb();
+  const license = db.licenses[req.params.id];
+  if (!license) return res.status(404).json({ error: 'not_found' });
+  license.remark = String((req.body && req.body.remark) || '').trim().slice(0, 120);
+  await saveDb();
+  res.json({ ok: true, remark: license.remark });
 }));
 
 admin.post('/licenses/:id/revoke', requireAdmin, asyncHandler(async (req, res) => {
