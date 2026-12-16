@@ -67,7 +67,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState); setContentView(R.layout.activity_main)
         val versionName = packageManager.getPackageInfo(packageName, 0).versionName
-        supportActionBar?.title = "发卡监听 v$versionName"
+        supportActionBar?.title = "SQ收款监听 v$versionName"
         prefs = getSharedPreferences("monitor", MODE_PRIVATE)
         url = findViewById(R.id.serverUrl); code = findViewById(R.id.registrationCode)
         status = findViewById(R.id.status); monitorHealth = findViewById(R.id.monitorHealth); diagnostics = findViewById(R.id.diagnostics)
@@ -75,7 +75,7 @@ class MainActivity : AppCompatActivity() {
         // fields and the recent notice list that the panel no longer displays).
         diagnostics.setOnLongClickListener {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("发卡监听诊断", "${diagnostics.text}\n\n${diagnosticsDetail()}"))
+            clipboard.setPrimaryClip(ClipData.newPlainText("SQ收款监听诊断", "${diagnostics.text}\n\n${diagnosticsDetail()}"))
             Toast.makeText(this, "诊断信息已复制", Toast.LENGTH_SHORT).show()
             true
         }
@@ -105,7 +105,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             } catch (_: Exception) {
-                Toast.makeText(this, "请到系统设置 → 应用 → 发卡监听 → 自启动 手动开启", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "请到系统设置 → 应用 → SQ收款监听 → 自启动 手动开启", Toast.LENGTH_LONG).show()
             }
         }
         licenseStatus = findViewById(R.id.licenseStatus); licenseActivate = findViewById(R.id.licenseActivate)
@@ -409,7 +409,7 @@ class MainActivity : AppCompatActivity() {
         val platformAt = prefs.getLong("${platform}_last_notification_at", 0)
         val platformError = prefs.getString("${platform}_last_error", "").orEmpty()
         diagnostics.text = buildString {
-            if (!listener) appendLine("⚠ 通知使用权未开启：请点上方“通知使用权”，勾选“发卡监听”后再试")
+            if (!listener) appendLine("⚠ 通知使用权未开启：请点上方“通知使用权”，勾选“SQ收款监听”后再试")
             appendLine("系统收到的通知：累计 $anyCount 条，最近 ${formatTime(anyAt)}")
             appendLine("${platformName()}通知：累计 $platformCount 条，最近 ${formatTime(platformAt)}（来源：${prefs.getString("${platform}_last_source", "无")}）")
             appendLine("通知内容：${prefs.getString("${platform}_last_notification_preview", "暂无")}")

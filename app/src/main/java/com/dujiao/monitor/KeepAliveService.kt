@@ -85,7 +85,7 @@ class KeepAliveService : Service() {
             val manager = getSystemService(NotificationManager::class.java)
             if (manager.getNotificationChannel(CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
-                    CHANNEL_ID, "发卡监听常驻", NotificationManager.IMPORTANCE_LOW
+                    CHANNEL_ID, "SQ收款监听常驻", NotificationManager.IMPORTANCE_LOW
                 ).apply {
                     description = "保持到账监听在后台常驻，避免待机后被系统清理"
                     setSound(null, null)
@@ -103,7 +103,7 @@ class KeepAliveService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_monitor)
-            .setContentTitle("发卡监听运行中")
+            .setContentTitle("SQ收款监听运行中")
             .setContentText("到账监听常驻中，点击打开设置")
             .setContentIntent(openApp)
             .setOngoing(true)

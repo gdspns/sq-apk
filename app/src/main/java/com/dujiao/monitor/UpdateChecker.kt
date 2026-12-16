@@ -90,7 +90,7 @@ object UpdateChecker {
         if (target.exists()) target.delete()
 
         val request = DownloadManager.Request(Uri.parse(info.apkUrl)).apply {
-            setTitle("发卡监听 ${info.versionName}")
+            setTitle("SQ收款监听 ${info.versionName}")
             setDescription("正在下载更新")
             setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, APK_FILE_NAME)
@@ -173,7 +173,7 @@ object UpdateChecker {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             }
-            return "已打开「安装未知应用」设置，请允许发卡监听后再点一次更新"
+            return "已打开「安装未知应用」设置，请允许SQ收款监听后再点一次更新"
         }
         return try {
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
