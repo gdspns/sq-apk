@@ -269,7 +269,7 @@ class MainActivity : AppCompatActivity() {
         val active = LicenseManager.isActive(this)
         licenseStatus.text = when {
             c == null -> "授权：未激活（未授权时到账回调会被拦截）"
-            active -> "授权：已激活 · ${c.siteUrl} · 渠道 ${c.channelId}"
+            active -> "授权：已激活 · ${c.siteUrl} · 渠道 ${c.channelId} · 到期 ${formatExpiry(c.expiresAt)}"
             else -> "授权：已失效/离线超时，请重新激活"
         }
     }
@@ -474,6 +474,7 @@ class MainActivity : AppCompatActivity() {
     }
     private fun scheduleMonitorSelfCheck() = WorkManager.getInstance(this).enqueueUniquePeriodicWork(
         "monitor-self-check", ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<MonitorSelfCheckWorker>(15, TimeUnit.MINUTES).build())
+    private fun formatExpiry(value: Long) = if (value <= 0) "永久" else SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(Date(value))
     private fun formatTime(value: Long) = if (value <= 0) "暂无" else SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(value))
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 }

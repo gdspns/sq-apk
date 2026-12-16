@@ -30,9 +30,11 @@ class ReceiptWorker(context: Context, params: WorkerParameters) : Worker(context
             setCallback(prefs, platform, "通知时间无效，已跳过回调")
             return Result.failure()
         }
-        // 授权门槛：未激活就拦截回调；离线宽限内先用心跳尝试续期，仍无效则停止。
-        if (!LicenseManager.isActive(applicationContext) && !LicenseManager.heartbeat(applicationContext)) {
-            setCallback(prefs, platform, "未授权：请先在 App 首页激活授权，到账回调已被拦截。")
+        // 授权门槛：先心跳（联网查吊销并续期）；心跳失败（网络）时回退到本地宽限判定。
+        // 这样吊销后，下一次到账回调就会被服务器确认并拦截，而不是等 72 小时宽限期耗尽。
+        val heartbeatOk = LicenseManager.heartbeat(applicationContext)
+        if (!heartbeatOk && !LicenseManager.isActive(applicationContext)) {
+            setCallback(prefs, platform, "未授权或授权已被吊销：到账回调已被拦截。")
             return Result.failure()
         }
         val bindings = BindingStore.load(applicationContext, platform)
