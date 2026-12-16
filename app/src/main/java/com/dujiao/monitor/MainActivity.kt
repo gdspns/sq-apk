@@ -266,11 +266,12 @@ class MainActivity : AppCompatActivity() {
     private fun renderLicenseStatus() {
         if (!::licenseStatus.isInitialized) return
         val c = LicenseManager.config(this)
-        val active = LicenseManager.isActive(this)
-        licenseStatus.text = when {
-            c == null -> "授权：未激活（未授权时到账回调会被拦截）"
-            active -> "授权：已激活 · ${c.siteUrl} · 渠道 ${c.channelId} · 到期 ${formatExpiry(c.expiresAt)}"
-            else -> "授权：已失效/离线超时，请重新激活"
+        licenseStatus.text = when (LicenseManager.displayStatus(this)) {
+            LicenseManager.DisplayStatus.NotActivated -> "授权：未激活（未授权时到账回调会被拦截）"
+            LicenseManager.DisplayStatus.Active -> "授权：已激活 · ${c?.siteUrl} · 渠道 ${c?.channelId} · 到期 ${formatExpiry(c?.expiresAt ?: 0L)}"
+            LicenseManager.DisplayStatus.Revoked -> "授权：授权码已被吊销，到账回调已拦截，请联系提供方"
+            LicenseManager.DisplayStatus.Expired -> "授权：授权已到期，到账回调已拦截，请续费后重新激活"
+            LicenseManager.DisplayStatus.Offline -> "授权：离线超时/连接失败，到账回调暂按宽限处理，请联网后重新激活"
         }
     }
 
@@ -376,7 +377,11 @@ class MainActivity : AppCompatActivity() {
         // 新增：开机自启/常驻状态可能在系统设置页里变化，返回时刷新按钮文字
         updateKeepAliveButtonText()
         if (::status.isInitialized) renderStatus(BindingStore.load(this, platform))
-        if (::licenseStatus.isInitialized) renderLicenseStatus()
+        if (::licenseStatus.isInitialized) {
+            renderLicenseStatus()
+            // 联网同步一次（吊销/到期即时反映到界面），回调仍在子线程
+            thread { LicenseManager.refreshRemote(this); if (!isFinishing) runOnUiThread { renderLicenseStatus() } }
+        }
         refreshHandler.removeCallbacks(refreshStatus); refreshHandler.post(refreshStatus)
     }
 

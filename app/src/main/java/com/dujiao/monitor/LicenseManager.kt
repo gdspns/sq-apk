@@ -58,30 +58,38 @@ object LicenseManager {
             ?: throw ActivationException(ActivationError.SERVER, "服务器未返回有效 channel_id")
         val expiresAt = data.optLong("expires_at", 0L) * 1000 // 服务器返回 epoch 秒，转毫秒
         val now = System.currentTimeMillis()
-        return LicenseState(appToken, siteUrl, channelId, expiresAt, now, now).also { LicenseStore.save(context, it) }
+        return LicenseState(appToken, siteUrl, channelId, expiresAt, now, now).also { LicenseStore.save(context, it); LicenseStore.clearStatus(context) }
     }
 
-    /** 心跳：续期 + 上报用量 + 吊销检查。授权失效/被吊销返回 false，纯网络失败不计为吊销。 */
-    fun heartbeat(context: Context): Boolean {
-        val state = LicenseStore.load(context) ?: return false
-        val deviceId = DeviceIdentity(context).deviceId()
-        val timestamp = System.currentTimeMillis() / 1000
-        val signature = signDevice(context, timestamp, deviceId)
-        val headers = mapOf("X-Monitor-Timestamp" to timestamp.toString(), "X-Monitor-Signature" to signature)
-        val body = JSONObject()
-            .put("device_id", deviceId)
-            .put("callback_count", callbackCount(context))
-            .toString().toByteArray()
+    /** 心跳：续期 + 上报用量 + 吊销检查。失效/吊销返回 false；纯网络/异常保持本地状态且不抛错。 */
+    fun heartbeat(context: Context): Boolean = runCatching { heartbeatChecked(context) }.getOrDefault(false)
 
-        val (code, text) = post("/v1/heartbeat", token = state.appToken, body = body, extraHeaders = headers)
+    private fun heartbeatChecked(context: Context): Boolean {
+        val state = LicenseStore.load(context) ?: return false
+        val (code, text) = try {
+            val deviceId = DeviceIdentity(context).deviceId()
+            val timestamp = System.currentTimeMillis() / 1000
+            val signature = signDevice(context, timestamp, deviceId)
+            val headers = mapOf("X-Monitor-Timestamp" to timestamp.toString(), "X-Monitor-Signature" to signature)
+            val body = JSONObject().put("device_id", deviceId).put("callback_count", callbackCount(context)).toString().toByteArray()
+            post("/v1/heartbeat", token = state.appToken, body = body, extraHeaders = headers)
+        } catch (_: Exception) {
+            return false // 网络异常：不动本地状态，交给离线宽限兜底
+        }
         return when (code) {
             in 200..299 -> {
                 val data = JSONObject(text)
-                if (data.optBoolean("revoked", false)) { LicenseStore.clear(context); false }
-                else { LicenseStore.save(context, state.copy(lastSeenAt = System.currentTimeMillis())); true }
+                if (data.optBoolean("revoked", false)) { LicenseStore.clear(context); LicenseStore.markStatus(context, "revoked"); false }
+                else { LicenseStore.save(context, state.copy(lastSeenAt = System.currentTimeMillis())); LicenseStore.clearStatus(context); true }
             }
-            401, 403 -> { LicenseStore.clear(context); false } // 票据失效或授权被吊销
-            else -> false // 网络失败：保持本地状态，留给 isActive 的离线宽限兜底
+            401 -> { LicenseStore.clear(context); LicenseStore.markStatus(context, "revoked"); false } // 票据失效
+            403 -> {
+                val err = runCatching { JSONObject(text).optString("error") }.getOrDefault("")
+                LicenseStore.clear(context)
+                LicenseStore.markStatus(context, if (err == "expired") "expired" else "revoked")
+                false
+            }
+            else -> false // 5xx 等：保持本地状态，留给离线宽限
         }
     }
 
@@ -90,6 +98,28 @@ object LicenseManager {
         val state = LicenseStore.load(context) ?: return false
         if (state.expiresAt > 0 && System.currentTimeMillis() > state.expiresAt) return false
         return System.currentTimeMillis() - state.lastSeenAt < OFFLINE_GRACE_MS
+    }
+
+    enum class DisplayStatus { NotActivated, Active, Revoked, Expired, Offline }
+
+    /** 综合本地缓存 + 最近一次服务器判定的显示状态，用于首页授权状态栏。 */
+    fun displayStatus(context: Context): DisplayStatus {
+        val state = LicenseStore.load(context)
+        if (state == null) {
+            return when (LicenseStore.readStatus(context)) {
+                "revoked" -> DisplayStatus.Revoked
+                "expired" -> DisplayStatus.Expired
+                else -> DisplayStatus.NotActivated
+            }
+        }
+        if (state.expiresAt > 0 && System.currentTimeMillis() > state.expiresAt) return DisplayStatus.Expired
+        return if (System.currentTimeMillis() - state.lastSeenAt < OFFLINE_GRACE_MS) DisplayStatus.Active else DisplayStatus.Offline
+    }
+
+    /** 子线程调用：联网同步一次心跳，再返回最新显示状态（吊销后界面即时变为「已被吊销」）。 */
+    fun refreshRemote(context: Context): DisplayStatus {
+        if (LicenseStore.load(context) != null) runCatching { heartbeat(context) }
+        return displayStatus(context)
     }
 
     /** 授权服务器下发的商城配置；未激活返回 null。 */

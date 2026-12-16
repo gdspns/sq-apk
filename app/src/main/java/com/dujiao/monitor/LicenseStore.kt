@@ -34,7 +34,20 @@ data class LicenseState(
 object LicenseStore {
     private const val PREFS = "license"
     private const val KEY_STATE = "state"
+    private const val KEY_STATUS = "server_status"
     private const val KEY_ALIAS = "dujiao_license_hmac"
+
+    /** 记录服务器最近一次判定（"revoked"/"expired"），用于界面区分"未激活"与"已吊销/已到期"。 */
+    fun markStatus(context: Context, status: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_STATUS, status).apply()
+    }
+
+    fun readStatus(context: Context): String? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_STATUS, null)
+
+    fun clearStatus(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_STATUS).apply()
+    }
 
     fun load(context: Context): LicenseState? {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_STATE, null) ?: return null
