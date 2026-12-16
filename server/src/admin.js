@@ -2,6 +2,7 @@ import express from 'express';
 import crypto from 'node:crypto';
 import { loadDb, saveDb } from './store.js';
 import { hashLicenseKey, generateLicenseKey, verifyPassword, signAdminToken, verifyAppToken } from './auth.js';
+import { asyncHandler } from './http.js';
 
 const admin = express.Router();
 const nowEpoch = () => Math.floor(Date.now() / 1000);
@@ -11,8 +12,8 @@ const bearer = (req) => {
   return h.startsWith('Bearer ') ? h.slice(7) : null;
 };
 
-function requireAdmin(req, res, next) {
-  const db = loadDb();
+const requireAdmin = asyncHandler(async (req, res, next) => {
+  const db = await loadDb();
   const token = bearer(req) || req.get('X-Admin-Token');
   if (!token) return res.status(401).json({ error: 'unauthorized' });
   if (token === db.meta.adminToken) return next(); // 兼容旧的管理令牌
@@ -23,7 +24,7 @@ function requireAdmin(req, res, next) {
     /* fallthrough to 401 */
   }
   return res.status(401).json({ error: 'unauthorized' });
-}
+});
 
 function licenseStatus(license) {
   if (license.revoked) return 'revoked';
@@ -55,8 +56,8 @@ function presentLicense(db, license) {
 }
 
 // 登录：支持 账号+密码（返回短期会话票据）；也兼容旧 adminToken。
-admin.post('/login', (req, res) => {
-  const db = loadDb();
+admin.post('/login', asyncHandler(async (req, res) => {
+  const db = await loadDb();
   const { username, password, token: legacyToken } = req.body || {};
   const legacy = bearer(req) || req.get('X-Admin-Token') || legacyToken;
 
@@ -70,18 +71,18 @@ admin.post('/login', (req, res) => {
     }
   }
   return res.status(401).json({ error: 'unauthorized' });
-});
+}));
 
-admin.get('/licenses', requireAdmin, (req, res) => {
-  const db = loadDb();
+admin.get('/licenses', requireAdmin, asyncHandler(async (req, res) => {
+  const db = await loadDb();
   const licenses = Object.values(db.licenses)
     .map((l) => presentLicense(db, l))
     .sort((a, b) => b.created_at - a.created_at);
   res.json({ licenses });
-});
+}));
 
-admin.post('/licenses', requireAdmin, (req, res) => {
-  const db = loadDb();
+admin.post('/licenses', requireAdmin, asyncHandler(async (req, res) => {
+  const db = await loadDb();
   const { site_url: siteUrl, channel_id: channelIdRaw, max_devices: maxDevicesRaw, expires_at: expiresRaw } = req.body || {};
 
   const site = String(siteUrl || '').trim().replace(/\/+$/, '');
@@ -113,27 +114,27 @@ admin.post('/licenses', requireAdmin, (req, res) => {
     devices: [],
     createdAt: nowEpoch(),
   };
-  saveDb();
+  await saveDb();
 
   res.json({ ok: true, license_key: key, license: presentLicense(db, db.licenses[id]) });
-});
+}));
 
-admin.post('/licenses/:id/revoke', requireAdmin, (req, res) => {
-  const db = loadDb();
+admin.post('/licenses/:id/revoke', requireAdmin, asyncHandler(async (req, res) => {
+  const db = await loadDb();
   const license = db.licenses[req.params.id];
   if (!license) return res.status(404).json({ error: 'not_found' });
   license.revoked = true;
-  saveDb();
+  await saveDb();
   res.json({ ok: true, id: license.id });
-});
+}));
 
-admin.post('/devices/:deviceId/revoke', requireAdmin, (req, res) => {
-  const db = loadDb();
+admin.post('/devices/:deviceId/revoke', requireAdmin, asyncHandler(async (req, res) => {
+  const db = await loadDb();
   const device = db.devices[req.params.deviceId];
   if (!device) return res.status(404).json({ error: 'not_found' });
   device.revoked = true;
-  saveDb();
+  await saveDb();
   res.json({ ok: true, id: device.id });
-});
+}));
 
 export default admin;

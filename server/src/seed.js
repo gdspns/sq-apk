@@ -21,7 +21,7 @@ if (expiresArg && expiresArg !== '0' && Number.isNaN(expiresAt)) {
   process.exit(1);
 }
 
-const db = loadDb();
+const db = await loadDb();
 const key = generateLicenseKey();
 const id = crypto.randomUUID();
 
@@ -37,7 +37,7 @@ db.licenses[id] = {
   devices: [],
   createdAt: Math.floor(Date.now() / 1000),
 };
-saveDb();
+await saveDb();
 
 console.log('授权已创建（明文授权码只显示这一次，请保存）:');
 console.log('  license_key :', key);
@@ -47,4 +47,4 @@ console.log('  max_devices :', maxDevices);
 console.log('  expires_at  :', expiresAt === 0 ? '永久' : new Date(expiresAt * 1000).toISOString());
 console.log('');
 console.log('管理令牌（调用 /v1/revoke 使用）:', db.meta.adminToken);
-console.log('jwtSecret/adminToken 已持久化到 server/data/db.json（该目录已 gitignore，勿提交）。');
+console.log('jwtSecret/adminToken 已持久化（配置 Supabase 时存 Supabase，否则存 server/data/db.json）。');

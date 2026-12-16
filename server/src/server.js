@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { loadDb, saveDb } from './store.js';
 import { hashLicenseKey, signAppToken, verifyAppToken, hashPassword } from './auth.js';
+import { asyncHandler } from './http.js';
 import adminRouter from './admin.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -52,8 +53,8 @@ function verifyDeviceSignature(publicKeyB64, timestamp, deviceId, signatureB64) 
 app.get('/health', (_req, res) => res.json({ ok: true }));
 
 // ---- 激活：授权码 + 设备号 + 设备公钥 -> 应用票据 + 下发配置 ----
-app.post('/v1/activate', (req, res) => {
-  const db = loadDb();
+app.post('/v1/activate', asyncHandler(async (req, res) => {
+  const db = await loadDb();
   const { license_key: licenseKey, device_id: deviceId, device_public_key: publicKey } = req.body || {};
   if (!licenseKey || !deviceId || !publicKey) {
     return res.status(400).json({ error: 'missing_fields', message: 'license_key / device_id / device_public_key 必填' });
@@ -93,7 +94,7 @@ app.post('/v1/activate', (req, res) => {
     revoked: false,
   };
   if (!license.devices.includes(deviceId)) license.devices.push(deviceId);
-  saveDb();
+  await saveDb();
 
   const appToken = signAppToken(db.meta.jwtSecret, {
     deviceId,
@@ -107,11 +108,11 @@ app.post('/v1/activate', (req, res) => {
     expires_at: license.expiresAt,
     max_devices: license.maxDevices,
   });
-});
+}));
 
 // ---- 心跳：续期 + 上报用量 + 吊销检查 ----
-app.post('/v1/heartbeat', (req, res) => {
-  const db = loadDb();
+app.post('/v1/heartbeat', asyncHandler(async (req, res) => {
+  const db = await loadDb();
   const token = bearer(req);
   if (!token) return res.status(401).json({ error: 'no_token' });
 
@@ -144,13 +145,13 @@ app.post('/v1/heartbeat', (req, res) => {
   }
 
   device.lastSeenAt = nowEpoch();
-  saveDb();
+  await saveDb();
   res.json({ ok: true, revoked: false, active: true, expires_at: license.expiresAt });
-});
+}));
 
 // ---- 校验：供对方商城 SDK 做轻量合法性检查 ----
-app.post('/v1/verify', (req, res) => {
-  const db = loadDb();
+app.post('/v1/verify', asyncHandler(async (req, res) => {
+  const db = await loadDb();
   const token = bearer(req);
   if (token) {
     let payload;
@@ -172,11 +173,11 @@ app.post('/v1/verify', (req, res) => {
   const license = device && db.licenses[device.licenseId];
   const active = !!(device && license && !device.revoked && licenseActive(license));
   return res.json({ valid: active, active });
-});
+}));
 
 // ---- 吊销（管理端，需管理令牌）----
-app.post('/v1/revoke', (req, res) => {
-  const db = loadDb();
+app.post('/v1/revoke', asyncHandler(async (req, res) => {
+  const db = await loadDb();
   const adminToken = bearer(req) || req.get('X-Admin-Token');
   if (!adminToken || adminToken !== db.meta.adminToken) {
     return res.status(401).json({ error: 'unauthorized' });
@@ -189,41 +190,51 @@ app.post('/v1/revoke', (req, res) => {
     );
     if (!license) return res.status(404).json({ error: 'not_found' });
     license.revoked = true;
-    saveDb();
+    await saveDb();
     return res.json({ ok: true, revoked: 'license', id: license.id });
   }
   if (deviceId) {
     const device = db.devices[deviceId];
     if (!device) return res.status(404).json({ error: 'not_found' });
     device.revoked = true;
-    saveDb();
+    await saveDb();
     return res.json({ ok: true, revoked: 'device', id: deviceId });
   }
   return res.status(400).json({ error: 'license_key 或 device_id 二选一' });
-});
+}));
 
 // ---- 管理后台（可视化授权界面 + 管理 API）----
 app.use('/admin/api', adminRouter);
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
-// 从环境变量注入管理账号密码（systemd 里只存密码哈希，不留明文）
-function applyAdminCredentials(db) {
+// 全局错误处理：async handler 的 rejection 会落到这里。
+app.use((err, _req, res, _next) => {
+  console.error(err);
+  res.status(500).json({ error: 'internal_error' });
+});
+
+// 从环境变量注入管理账号密码（只存哈希，不留明文）。
+async function applyAdminCredentials(db) {
   const user = process.env.SQAPK_ADMIN_USER;
   const pass = process.env.SQAPK_ADMIN_PASSWORD;
   const passHash = process.env.SQAPK_ADMIN_PASSWORD_HASH;
   if (user && (pass || passHash)) {
     db.meta.adminUsername = user;
     db.meta.adminPasswordHash = passHash || hashPassword(pass);
-    saveDb();
+    await saveDb();
   }
 }
 
 const PORT = process.env.PORT || 8787;
-app.listen(PORT, () => {
-  const db = loadDb();
-  applyAdminCredentials(db);
-  console.log(`license-server listening on http://localhost:${PORT}`);
-  console.log(`管理后台: http://localhost:${PORT}/`);
-  console.log(`管理账号: ${db.meta.adminUsername || '(未设置账号密码)'}`);
-  console.log(`旧管理令牌: ${db.meta.adminToken}`);
+app.listen(PORT, async () => {
+  try {
+    const db = await loadDb();
+    await applyAdminCredentials(db);
+    console.log(`license-server listening on http://localhost:${PORT}`);
+    console.log(`管理后台: http://localhost:${PORT}/`);
+    console.log(`管理账号: ${db.meta.adminUsername || '(未设置账号密码)'}`);
+  } catch (e) {
+    console.error('启动失败:', e);
+    process.exit(1);
+  }
 });
