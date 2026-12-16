@@ -128,6 +128,17 @@ admin.post('/licenses/:id/revoke', requireAdmin, asyncHandler(async (req, res) =
   res.json({ ok: true, id: license.id });
 }));
 
+// 删除授权（彻底移除，连同其已绑定设备记录一并清理）。
+admin.delete('/licenses/:id', requireAdmin, asyncHandler(async (req, res) => {
+  const db = await loadDb();
+  const license = db.licenses[req.params.id];
+  if (!license) return res.status(404).json({ error: 'not_found' });
+  for (const deviceId of license.devices) delete db.devices[deviceId];
+  delete db.licenses[req.params.id];
+  await saveDb();
+  res.json({ ok: true, id: req.params.id });
+}));
+
 admin.post('/devices/:deviceId/revoke', requireAdmin, asyncHandler(async (req, res) => {
   const db = await loadDb();
   const device = db.devices[req.params.deviceId];

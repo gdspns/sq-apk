@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>发卡监听 · 授权管理</title>
 <style>
-  :root { --bg:#f5f6f8; --card:#fff; --border:#e2e5ea; --text:#1f2329; --muted:#8a919c; --primary:#2563eb; --danger:#dc2626; --ok:#16a34a; --warn:#d97706; }
+  :root { --bg:#0e1116; --card:#171b22; --border:#2a3038; --text:#e6e8eb; --muted:#8b929e; --primary:#3b82f6; --danger:#ef4444; --ok:#22c55e; --warn:#f59e0b; --accent-bg:rgba(59,130,246,.14); }
+  [data-theme="light"] { --bg:#f5f6f8; --card:#fff; --border:#e2e5ea; --text:#1f2329; --muted:#8a919c; --primary:#2563eb; --danger:#dc2626; --ok:#16a34a; --warn:#d97706; --accent-bg:#eef7ff; }
   * { box-sizing:border-box; }
   body { margin:0; font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); font-size:14px; }
   .hidden { display:none !important; }
@@ -15,25 +16,26 @@
   .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:18px; margin-bottom:18px; }
   .card h2 { margin:0 0 14px; font-size:15px; }
   form { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
-  input, button { font-size:14px; padding:9px 12px; border-radius:8px; border:1px solid var(--border); background:#fff; }
+  input, button { font-size:14px; padding:9px 12px; border-radius:8px; border:1px solid var(--border); background:var(--card); color:var(--text); }
   button { cursor:pointer; border:none; background:var(--primary); color:#fff; }
-  button.secondary { background:#f1f3f5; color:var(--text); border:1px solid var(--border); }
-  button.danger, button.rm { background:var(--danger); }
-  button.rm { font-size:12px; padding:2px 8px; }
+  button.secondary { background:var(--bg); color:var(--text); border:1px solid var(--border); }
+  button.danger { background:var(--danger); }
+  button.rm { font-size:12px; padding:2px 8px; background:var(--danger); color:#fff; }
+  button.rm-device { font-size:12px; padding:2px 8px; background:var(--danger); color:#fff; }
   table { width:100%; border-collapse:collapse; }
   th, td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--border); vertical-align:top; }
   th { color:var(--muted); font-weight:500; white-space:nowrap; }
   .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; }
-  .badge.active { background:#e7f6ec; color:var(--ok); }
-  .badge.revoked { background:#fdeaea; color:var(--danger); }
-  .badge.expired { background:#fdf0dc; color:var(--warn); }
+  .badge.active { background:rgba(34,197,94,.15); color:var(--ok); }
+  .badge.revoked { background:rgba(239,68,68,.15); color:var(--danger); }
+  .badge.expired { background:rgba(245,158,11,.15); color:var(--warn); }
   .device { font-size:12px; color:var(--muted); margin:3px 0; line-height:1.7; }
   #login { max-width:360px; margin:80px auto; padding:0 16px; }
   #login .card { text-align:center; }
   #login input { width:100%; margin:8px 0; }
   #loginErr { color:var(--danger); font-size:13px; min-height:18px; }
-  #createResult { margin-top:14px; padding:12px; background:#eef7ff; border:1px solid #cfe3ff; border-radius:8px; }
-  .keybox { font-family:ui-monospace,SFMono-Regular,monospace; font-size:15px; word-break:break-all; background:#fff; border:1px dashed var(--border); padding:10px; border-radius:6px; margin:8px 0; }
+  #createResult { margin-top:14px; padding:12px; background:var(--accent-bg); border:1px solid var(--border); border-radius:8px; }
+  .keybox { font-family:ui-monospace,SFMono-Regular,monospace; font-size:15px; word-break:break-all; background:var(--bg); border:1px dashed var(--border); padding:10px; border-radius:6px; margin:8px 0; }
   .muted { color:var(--muted); }
   .empty { color:var(--muted); padding:20px; text-align:center; }
 </style>
@@ -54,6 +56,7 @@
     <header>
       <h1>发卡监听 · 授权管理</h1>
       <div>
+        <button id="themeBtn" class="secondary">浅色模式</button>
         <button id="refreshBtn" class="secondary">刷新</button>
         <button id="logoutBtn" class="secondary">退出</button>
       </div>
@@ -80,6 +83,7 @@
 
 <script>
 const LS_KEY = 'sq_license_admin_token';
+const THEME_KEY = 'sq_license_theme';
 let token = localStorage.getItem(LS_KEY) || '';
 
 async function api(path, method, body) {
@@ -95,6 +99,16 @@ async function api(path, method, body) {
   if (!res.ok) { const e = new Error(data.error || ('HTTP ' + res.status)); e.status = res.status; throw e; }
   return data;
 }
+
+function applyTheme(t) {
+  document.documentElement.setAttribute('data-theme', t);
+  document.getElementById('themeBtn').textContent = t === 'light' ? '暗黑模式' : '浅色模式';
+  localStorage.setItem(THEME_KEY, t);
+}
+applyTheme(localStorage.getItem(THEME_KEY) || 'dark');
+document.getElementById('themeBtn').addEventListener('click', () => {
+  applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
+});
 
 function showLogin(err) {
   document.getElementById('app').classList.add('hidden');
@@ -143,14 +157,17 @@ function escapeHtml(s) {
 function render(licenses) {
   const wrap = document.getElementById('tableWrap');
   if (!licenses.length) { wrap.innerHTML = '<div class="empty">还没有授权，先在「新建授权」里生成一张。</div>'; return; }
-  let html = '<table><thead><tr><th>授权码</th><th>商城</th><th>渠道</th><th>设备</th><th>到期</th><th>状态</th><th></th></tr></thead><tbody>';
+  let html = '<table><thead><tr><th>授权码</th><th>商城</th><th>渠道</th><th>设备</th><th>到期</th><th>状态</th><th>操作</th></tr></thead><tbody>';
   for (const l of licenses) {
     const devices = l.devices.map((d) =>
       '<div class="device">' + escapeHtml(d.id) + ' · 最近在线 ' + fmtTime(d.last_seen_at) +
       (d.revoked ? ' <span class="badge revoked">已吊销</span>'
-                  : ' <button class="rm" data-device="' + d.id + '">吊销设备</button>') +
+                  : ' <button class="rm-device" data-device="' + d.id + '">吊销设备</button>') +
       '</div>'
     ).join('');
+    const revokeBtn = l.status === 'active'
+      ? '<button class="danger" data-license="' + l.id + '" style="margin-right:6px">吊销授权</button>'
+      : '';
     html += '<tr>' +
       '<td><code>' + escapeHtml(l.key_prefix) + '</code></td>' +
       '<td>' + escapeHtml(l.site_url) + '</td>' +
@@ -158,7 +175,7 @@ function render(licenses) {
       '<td>' + (devices || '<span class="muted">未激活</span>') + '</td>' +
       '<td>' + fmtExpire(l.expires_at) + '</td>' +
       '<td>' + badge(l.status) + '</td>' +
-      '<td>' + (l.status === 'active' ? '<button class="danger" data-license="' + l.id + '">吊销授权</button>' : '') + '</td>' +
+      '<td>' + revokeBtn + '<button class="rm" data-del="' + l.id + '">删除</button>' + '</td>' +
       '</tr>';
   }
   html += '</tbody></table>';
@@ -212,6 +229,13 @@ document.getElementById('refreshBtn').addEventListener('click', load);
 document.getElementById('createForm').addEventListener('submit', createLicense);
 
 document.getElementById('tableWrap').addEventListener('click', async (e) => {
+  const del = e.target.dataset.del;
+  if (del) {
+    if (!confirm('确认删除该授权？删除后无法恢复，且会连同其已绑定设备记录一起移除。')) return;
+    try { await api('/licenses/' + del, 'DELETE', {}); load(); }
+    catch (err) { alert('操作失败：' + err.message); }
+    return;
+  }
   const li = e.target.dataset.license;
   const di = e.target.dataset.device;
   if (!li && !di) return;
