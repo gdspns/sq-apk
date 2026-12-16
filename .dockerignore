@@ -1,0 +1,7 @@
+.git
+app
+server/node_modules
+server/data
+**/*.jks
+**/*.keystore
+Deployment
